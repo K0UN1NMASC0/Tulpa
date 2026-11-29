@@ -64,7 +64,7 @@ internal fun applyTimeReminder(messages: List<UIMessage>): List<UIMessage> {
                     "24小时制 | 不显示在聊天气泡</time_reminder>"
             } else {
                 "<time_reminder>系统注入·仅AI可见·历史时间锚点 | " +
-                    "${TIME_FMT.format(zonedDt)} | " +
+                    "$curDate ${TIME_FMT.format(zonedDt)} | " +
                     "24小时制 | 不显示在聊天气泡</time_reminder>"
             }
 
