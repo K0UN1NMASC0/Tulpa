@@ -62,7 +62,6 @@ import me.rerere.rikkahub.data.ai.transformers.StickerListTransformer
 import me.rerere.rikkahub.data.ai.transformers.PlaceholderTransformer
 import me.rerere.rikkahub.data.ai.transformers.PromptInjectionTransformer
 import me.rerere.rikkahub.data.ai.transformers.RegexOutputTransformer
-import me.rerere.rikkahub.data.ai.transformers.TranslationSplitTransformer
 import me.rerere.rikkahub.data.ai.transformers.TemplateTransformer
 import me.rerere.rikkahub.data.ai.transformers.ThinkTagTransformer
 import me.rerere.rikkahub.data.ai.transformers.TimeReminderTransformer
@@ -134,7 +133,6 @@ private val outputTransformers by lazy {
         ThinkTagTransformer,
         Base64ImageToLocalFileTransformer,
         RegexOutputTransformer,
-        TranslationSplitTransformer,
     )
 }
 
@@ -877,16 +875,38 @@ class ChatService(
             messagesToKeep = emptyList()
         }
 
-        fun splitMessages(messages: List<UIMessage>): List<List<UIMessage>> {
-            if (messages.size <= maxMessagesPerChunk) return listOf(messages)
-            val mid = messages.size / 2
-            val left = splitMessages(messages.subList(0, mid))
-            val right = splitMessages(messages.subList(mid, messages.size))
-            return left + right
+        fun splitMessagesByDate(messages: List<UIMessage>): List<List<UIMessage>> {
+            val byDate = mutableListOf<MutableList<UIMessage>>()
+            var currentDate = ""
+            messages.forEach { msg ->
+                val date = msg.createdAt.date.toString()
+                if (date != currentDate) {
+                    byDate.add(mutableListOf(msg))
+                    currentDate = date
+                } else {
+                    byDate.last().add(msg)
+                }
+            }
+            return byDate.flatMap { dayChunk ->
+                if (dayChunk.size <= maxMessagesPerChunk) listOf(dayChunk)
+                else dayChunk.chunked(maxMessagesPerChunk)
+            }
+        }
+
+        fun UIMessage.summaryWithTimestamp(maxLength: Int = 2000): String {
+            val ts = "[${createdAt.date} ${"%02d:%02d".format(createdAt.hour, createdAt.minute)}]"
+            val text = "[${role.name}]: " + parts.joinToString(separator = "\n") { part ->
+                when (part) {
+                    is UIMessagePart.Text -> part.text
+                    else -> ""
+                }
+            }
+            val full = "$ts $text"
+            return if (full.length > maxLength) full.take(maxLength) + "..." else full
         }
 
         suspend fun compressMessages(messages: List<UIMessage>): String {
-            val contentToCompress = messages.joinToString("\n\n") { it.summaryAsText(maxLength = 2000) }
+            val contentToCompress = messages.joinToString("\n\n") { it.summaryWithTimestamp(maxLength = 2000) }
             val prompt = settings.compressPrompt.applyPlaceholders(
                 "content" to contentToCompress,
                 "target_tokens" to targetTokens.toString(),
@@ -907,16 +927,15 @@ class ChatService(
         }
 
         val compressedSummaries = coroutineScope {
-            splitMessages(messagesToCompress)
+            splitMessagesByDate(messagesToCompress)
                 .map { chunk -> async { compressMessages(chunk) } }
                 .awaitAll()
         }
 
-        // Create new conversation with compressed history as multiple user messages + kept messages
+        val mergedSummary = compressedSummaries.joinToString("\n\n")
+
         val newMessageNodes = buildList {
-            compressedSummaries.forEach { summary ->
-                add(UIMessage.user(summary).toMessageNode())
-            }
+            add(UIMessage.user(mergedSummary).toMessageNode())
             addAll(messagesToKeep.map { it.toMessageNode() })
         }
         val newConversation = conversation.copy(
@@ -963,16 +982,39 @@ class ChatService(
             messagesToKeep = emptyList()
         }
 
-        fun splitMessages(messages: List<UIMessage>): List<List<UIMessage>> {
-            if (messages.size <= maxMessagesPerChunk) return listOf(messages)
-            val mid = messages.size / 2
-            val left = splitMessages(messages.subList(0, mid))
-            val right = splitMessages(messages.subList(mid, messages.size))
-            return left + right
+        // Date-aware chunking: split on day boundaries first, then by size
+        fun splitMessagesByDate(messages: List<UIMessage>): List<List<UIMessage>> {
+            val byDate = mutableListOf<MutableList<UIMessage>>()
+            var currentDate = ""
+            messages.forEach { msg ->
+                val date = msg.createdAt.date.toString()
+                if (date != currentDate) {
+                    byDate.add(mutableListOf(msg))
+                    currentDate = date
+                } else {
+                    byDate.last().add(msg)
+                }
+            }
+            return byDate.flatMap { dayChunk ->
+                if (dayChunk.size <= maxMessagesPerChunk) listOf(dayChunk)
+                else dayChunk.chunked(maxMessagesPerChunk)
+            }
+        }
+
+        fun UIMessage.summaryWithTimestamp(maxLength: Int = 2000): String {
+            val ts = "[${createdAt.date} ${"%02d:%02d".format(createdAt.hour, createdAt.minute)}]"
+            val text = "[${role.name}]: " + parts.joinToString(separator = "\n") { part ->
+                when (part) {
+                    is UIMessagePart.Text -> part.text
+                    else -> ""
+                }
+            }
+            val full = "$ts $text"
+            return if (full.length > maxLength) full.take(maxLength) + "..." else full
         }
 
         suspend fun compressMessages(messages: List<UIMessage>): String {
-            val contentToCompress = messages.joinToString("\n\n") { it.summaryAsText(maxLength = 2000) }
+            val contentToCompress = messages.joinToString("\n\n") { it.summaryWithTimestamp(maxLength = 2000) }
             val prompt = settings.compressPrompt.applyPlaceholders(
                 "content" to contentToCompress,
                 "target_tokens" to targetTokens.toString(),
@@ -993,16 +1035,15 @@ class ChatService(
         }
 
         val compressedSummaries = coroutineScope {
-            splitMessages(messagesToCompress)
+            splitMessagesByDate(messagesToCompress)
                 .map { chunk -> async { compressMessages(chunk) } }
                 .awaitAll()
         }
 
-        // 摘要 + 保留的最近消息，作为新对话的初始消息
+        val mergedSummary = compressedSummaries.joinToString("\n\n")
+
         val newMessageNodes = buildList {
-            compressedSummaries.forEach { summary ->
-                add(UIMessage.user(summary).toMessageNode())
-            }
+            add(UIMessage.user(mergedSummary).toMessageNode())
             addAll(messagesToKeep.map { it.toMessageNode() })
         }
 
