@@ -538,6 +538,8 @@ data class Settings(
     val searchCommonOptions: SearchCommonOptions = SearchCommonOptions(),
     val searchServiceSelected: Int = 0,
     val mcpServers: List<McpServerConfig> = emptyList(),
+    /** MCP 工具 schema 下发策略：默认 AUTO（工具多了才按需加载） */
+    val toolLoadingPolicy: ToolLoadingPolicy = ToolLoadingPolicy.AUTO,
     val webDavConfig: WebDavConfig = WebDavConfig(),
     val s3Config: S3Config = S3Config(),
     val ttsProviders: List<TTSProviderSetting> = DEFAULT_TTS_PROVIDERS,
