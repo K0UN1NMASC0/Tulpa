@@ -106,8 +106,8 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease
 
-      - name: Run unit tests (BubbleSplit)
-        run: ./gradlew testDebugUnitTest --tests "me.rerere.rikkahub.utils.BubbleSplitTest"
+      - name: Run unit tests (ToolDeferral)
+        run: ./gradlew testDebugUnitTest --tests "me.rerere.rikkahub.data.ai.tools.ToolDeferralTest"
 
       - name: Get version info
         id: version
