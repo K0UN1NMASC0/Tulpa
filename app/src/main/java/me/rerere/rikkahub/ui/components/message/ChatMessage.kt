@@ -185,6 +185,8 @@ fun ChatMessage(
                 messageCreatedAtMs = message.createdAt
                     .toInstant(TimeZone.currentSystemDefault())
                     .toEpochMilliseconds(),
+                // 翻译分离模式：译文跟随气泡一起渲染（微信语音转文字那种「原文+译文」排版）
+                translationText = if (assistant?.enableTranslationSplit == true) message.translation else null,
                 onToolApproval = onToolApproval,
                 onToolAnswer = onToolAnswer,
                 onUserMessageClick = if (message.role == MessageRole.USER) onEdit else null,
@@ -193,16 +195,7 @@ fun ChatMessage(
 
             message.translation?.let { translation ->
                 if (assistant?.enableTranslationSplit == true) {
-                    // 翻译分离模式：直接在气泡内渲染翻译，无卡片无折叠
-                    HorizontalDivider(
-                        modifier = Modifier.padding(vertical = 6.dp),
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-                    )
-                    MarkdownBlock(
-                        content = translation,
-                        onClickCitation = {},
-                        modifier = Modifier,
-                    )
+                    // 译文已经随气泡一起渲染（AiSegmentTranslation），这里不再重复
                 } else {
                     CollapsibleTranslationText(
                         content = translation,
@@ -305,6 +298,7 @@ private fun MessagePartsBlock(
     loading: Boolean,
     lastMessage: Boolean = false,
     messageCreatedAtMs: Long = 0L,
+    translationText: String? = null,
     onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
     onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
     onUserMessageClick: (() -> Unit)? = null,
@@ -487,6 +481,8 @@ private fun MessagePartsBlock(
                                 val splitSetting = settings.displaySetting
                                 val canSplit = splitSetting.bubbleSplitEnabled &&
                                     !loading &&
+                                    // 翻译分离模式：原文与译文放在同一条气泡里（微信式），不做分条
+                                    assistant?.enableTranslationSplit != true &&
                                     BubbleSplit.isEligible(messageCreatedAtMs, splitSetting.bubbleSplitSinceMs)
                                 val segments = remember(textClean, canSplit, splitSetting.bubbleSplitSeparator) {
                                     if (canSplit) {
@@ -532,6 +528,7 @@ private fun MessagePartsBlock(
                                                     assistant = assistant,
                                                     quickMessages = settings.quickMessages,
                                                     handleClickCitation = handleClickCitation,
+                                                    translation = translationText,
                                                 )
                                             }
                                         }
@@ -798,6 +795,7 @@ private fun RenderAiTextSegment(
     assistant: Assistant?,
     quickMessages: List<QuickMessage>,
     handleClickCitation: (String) -> Unit,
+    translation: String? = null,
 ) {
     val isPureSticker = isPureStickerMessage(text)
     val mixedStickerIds = if (!isPureSticker) extractAllStickerIds(text) else emptyList()
@@ -814,6 +812,7 @@ private fun RenderAiTextSegment(
                     text = text,
                     quickMessages = quickMessages,
                 )
+                if (!translation.isNullOrBlank()) AiSegmentTranslation(translation, textStyle)
             }
         }
     } else if (showBubble) {
@@ -834,6 +833,7 @@ private fun RenderAiTextSegment(
                     onClickCitation = handleClickCitation,
                 )
                 AiSegmentStickerRow(mixedStickerIds, quickMessages)
+                if (!translation.isNullOrBlank()) AiSegmentTranslation(translation, textStyle)
             }
         }
     } else {
@@ -848,8 +848,23 @@ private fun RenderAiTextSegment(
                 modifier = Modifier.animateContentSize()
             )
             AiSegmentStickerRow(mixedStickerIds, quickMessages)
+            if (!translation.isNullOrBlank()) AiSegmentTranslation(translation, textStyle)
         }
     }
+}
+
+/** 气泡内的译文（微信语音转文字式：原文在上，译文在下，一条细分割线） */
+@Composable
+private fun AiSegmentTranslation(translation: String, textStyle: TextStyle) {
+    HorizontalDivider(
+        modifier = Modifier.padding(vertical = 6.dp),
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+    )
+    MarkdownBlock(
+        content = translation,
+        style = textStyle,
+        onClickCitation = {},
+    )
 }
 
 /** 单段气泡里附带的表情包（与改造前逐字一致的排版） */
