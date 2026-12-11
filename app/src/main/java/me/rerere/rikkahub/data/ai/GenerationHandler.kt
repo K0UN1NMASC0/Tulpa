@@ -40,6 +40,7 @@ import me.rerere.rikkahub.data.ai.transformers.onGenerationFinish
 import me.rerere.rikkahub.data.ai.transformers.transforms
 import me.rerere.rikkahub.data.ai.transformers.visualTransforms
 import me.rerere.rikkahub.data.ai.tools.buildMemoryTools
+import me.rerere.rikkahub.data.ai.tools.ToolDeferral
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.findModelById
 import me.rerere.rikkahub.data.datastore.findProvider
@@ -89,6 +90,9 @@ class GenerationHandler(
 
         var messages: List<UIMessage> = messages
 
+        // MCP 工具按需加载：整次生成共用一个会话，激活状态跨 step 保留
+        val toolDeferral = ToolDeferral(settings.toolLoadingPolicy)
+
         for (stepIndex in 0 until maxSteps) {
             Log.i(TAG, "streamText: start step #$stepIndex (${model.id})")
 
@@ -115,6 +119,7 @@ class GenerationHandler(
                 }
                 addAll(tools)
             }
+            val stepTools = toolDeferral.select(toolsInternal)
 
             // Check if we have tool calls ready to continue after user interaction.
             val pendingTools = messages.lastOrNull()?.getTools()?.filter {
@@ -153,7 +158,7 @@ class GenerationHandler(
                     model = model,
                     providerImpl = providerImpl,
                     provider = provider,
-                    tools = toolsInternal,
+                    tools = stepTools,
                     memories = memories ?: emptyList(),
                     stream = assistant.streamOutput,
                     processingStatus = processingStatus,
