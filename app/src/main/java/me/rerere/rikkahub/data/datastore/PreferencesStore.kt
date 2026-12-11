@@ -621,6 +621,8 @@ data class DisplaySetting(
     val enableAutoScroll: Boolean = true,
     val enableLatexRendering: Boolean = true,
     val glassStyle: GlassStyle = GlassStyle.NONE,
+    /** 玻璃强度 0..1：越大越浑厚（色调更重、模糊更强），越小越通透 */
+    val glassIntensity: Float = 0.5f,
     val chatFontFamily: ChatFontFamily = ChatFontFamily.DEFAULT,
     val chatCustomFontPath: String = "",
     val chatCustomFontName: String = "",

@@ -150,10 +150,16 @@ fun ChatInput(
     val hazeTintColor = MaterialTheme.colorScheme.surfaceContainerLow
     val isLiquid = settings.displaySetting.glassStyle == GlassStyle.LIQUID
     val isBlur = settings.displaySetting.glassStyle != GlassStyle.NONE
+    // 玻璃强度：0 = 最通透，1 = 最浑厚。同时驱动 tint 透明度和模糊半径
+    val glassIntensity = settings.displaySetting.glassIntensity.coerceIn(0f, 1f)
+    val liquidTintAlpha = 0.02f + glassIntensity * 0.16f
+    val frostedTintAlpha = 0.35f + glassIntensity * 0.55f
+    val liquidBlur = (2f + glassIntensity * 10f).dp
+    val frostedBlur = (6f + glassIntensity * 20f).dp
     val inputHazeStyle = if (isLiquid) {
-        HazeMaterials.ultraThin(containerColor = hazeTintColor.copy(alpha = 0.05f))
+        HazeMaterials.ultraThin(containerColor = hazeTintColor.copy(alpha = liquidTintAlpha))
     } else {
-        HazeMaterials.thin(containerColor = hazeTintColor)
+        HazeMaterials.thin(containerColor = hazeTintColor.copy(alpha = frostedTintAlpha))
     }
 
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -234,9 +240,7 @@ fun ChatInput(
                         ) {
                             blurEffect {
                                 style = inputHazeStyle
-                                if (isLiquid) {
-                                    blurRadius = 4.dp
-                                }
+                                blurRadius = if (isLiquid) liquidBlur else frostedBlur
                             }
                         }
                         else Modifier

@@ -203,6 +203,28 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
                             }
                         },
                     )
+                    if (displaySetting.glassStyle != GlassStyle.NONE) {
+                        item(
+                            headlineContent = { Text("玻璃强度") },
+                            supportingContent = {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Slider(
+                                        value = displaySetting.glassIntensity,
+                                        onValueChange = {
+                                            updateDisplaySetting(displaySetting.copy(glassIntensity = it))
+                                        },
+                                        valueRange = 0f..1f,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(text = "${(displaySetting.glassIntensity * 100).toInt()}%")
+                                }
+                            }
+                        )
+                    }
                     item(
                         headlineContent = { Text(stringResource(R.string.setting_display_page_enable_message_generation_haptic_effect_title)) },
                         supportingContent = { Text(stringResource(R.string.setting_display_page_enable_message_generation_haptic_effect_desc)) },
