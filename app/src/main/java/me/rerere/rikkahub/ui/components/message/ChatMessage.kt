@@ -36,18 +36,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
@@ -58,8 +61,11 @@ import androidx.compose.ui.util.fastForEachIndexed
 import androidx.core.content.FileProvider
 import androidx.core.net.toFile
 import androidx.core.net.toUri
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -101,6 +107,7 @@ import coil3.compose.AsyncImage
 import me.rerere.rikkahub.data.model.QuickMessage
 import androidx.compose.ui.layout.ContentScale
 import me.rerere.rikkahub.utils.VoiceBlockUtils
+import me.rerere.rikkahub.utils.BubbleSplit
 import me.rerere.rikkahub.data.voice.VoiceCacheManager
 import me.rerere.rikkahub.ui.context.LocalSettings
 import androidx.compose.material3.HorizontalDivider
@@ -174,6 +181,10 @@ fun ChatMessage(
                 annotations = message.annotations,
                 loading = loading,
                 model = model,
+                lastMessage = lastMessage,
+                messageCreatedAtMs = message.createdAt
+                    .toInstant(TimeZone.currentSystemDefault())
+                    .toEpochMilliseconds(),
                 onToolApproval = onToolApproval,
                 onToolAnswer = onToolAnswer,
                 onUserMessageClick = if (message.role == MessageRole.USER) onEdit else null,
@@ -292,6 +303,8 @@ private fun MessagePartsBlock(
     parts: List<UIMessagePart>,
     annotations: List<UIMessageAnnotation>,
     loading: Boolean,
+    lastMessage: Boolean = false,
+    messageCreatedAtMs: Long = 0L,
     onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
     onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
     onUserMessageClick: (() -> Unit)? = null,
@@ -470,80 +483,59 @@ private fun MessagePartsBlock(
                                 // Strip time_reminder tags from display
                                 val textClean = stripTimeReminder(textAfterVoiceStrip)
 
-                                // Check if AI message is a pure sticker
-                                val isAiStickerMsg = isPureStickerMessage(textClean)
-                                val aiMixedStickerIds = if (!isAiStickerMsg) extractAllStickerIds(textClean) else emptyList()
-                                // Wrap in Column so main bubble renders ABOVE voice bubble
-                                Column {
-                                if (isAiStickerMsg) {
-                                    Surface(
-                                        modifier = Modifier.animateContentSize(),
-                                        shape = aiBubbleShape,
-                                        color = aiBubbleColor,
-                                        border = bubbleBorder,
-                                    ) {
-                                        Column(modifier = Modifier.padding(8.dp)) {
-                                            StickerInlineContent(
-                                                text = textClean,
-                                                quickMessages = settings.quickMessages,
-                                            )
-                                        }
-                                    }
-                                } else if (settings.displaySetting.showAssistantBubble) {
-                                    Surface(
-                                        modifier = Modifier.animateContentSize(),
-                                        shape = aiBubbleShape,
-                                        color = aiBubbleColor,
-                                        border = bubbleBorder,
-                                    ) {
-                                        Column(modifier = Modifier.padding(8.dp)) {
-                                            MarkdownBlock(
-                                                content = (if (aiMixedStickerIds.isNotEmpty()) stripStickerTag(textClean) else textClean).replaceRegexes(
-                                                    assistant = assistant,
-                                                    scope = AssistantAffectScope.ASSISTANT,
-                                                    visual = true,
-                                                ),
-                                                style = aiTextStyle,
-                                                onClickCitation = handleClickCitation,
-                                            )
-                                            if (aiMixedStickerIds.isNotEmpty()) {
-                                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                    aiMixedStickerIds.forEach { sid ->
-                                                        StickerAppendedImage(
-                                                            stickerId = sid,
-                                                            quickMessages = settings.quickMessages,
-                                                            modifier = Modifier.padding(top = 4.dp),
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    Column {
-                                        MarkdownBlock(
-                                            content = (if (aiMixedStickerIds.isNotEmpty()) stripStickerTag(textClean) else textClean).replaceRegexes(
-                                                assistant = assistant,
-                                                scope = AssistantAffectScope.ASSISTANT,
-                                                visual = true,
-                                            ),
-                                            onClickCitation = handleClickCitation,
-                                            modifier = Modifier
-                                                .animateContentSize()
-                                        )
-                                        if (aiMixedStickerIds.isNotEmpty()) {
-                                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                aiMixedStickerIds.forEach { sid ->
-                                                    StickerAppendedImage(
-                                                        stickerId = sid,
-                                                        quickMessages = settings.quickMessages,
-                                                        modifier = Modifier.padding(top = 4.dp),
-                                                    )
-                                                }
-                                            }
-                                        }
+                                // ===== 多气泡分条（仅对开关打开后新生成的消息生效）=====
+                                val splitSetting = settings.displaySetting
+                                val canSplit = splitSetting.bubbleSplitEnabled &&
+                                    !loading &&
+                                    BubbleSplit.isEligible(messageCreatedAtMs, splitSetting.bubbleSplitSinceMs)
+                                val segments = remember(textClean, canSplit, splitSetting.bubbleSplitSeparator) {
+                                    if (canSplit) {
+                                        BubbleSplit.split(textClean, splitSetting.bubbleSplitSeparator)
+                                    } else {
+                                        listOf(textClean)
                                     }
                                 }
+                                // 翻译分离模式下不做逐条动画：译文渲染在气泡下方，逐条插入会把译文反复挤动
+                                val animateSegments = segments.size > 1 && lastMessage &&
+                                    assistant?.enableTranslationSplit != true
+                                val segmentsKey = remember(segments) { segments.joinToString("\u0001") }
+                                var revealedCount by rememberSaveable(segmentsKey, animateSegments) {
+                                    mutableStateOf(if (animateSegments) 1 else segments.size)
+                                }
+                                LaunchedEffect(segmentsKey, animateSegments) {
+                                    if (!animateSegments) {
+                                        revealedCount = segments.size
+                                        return@LaunchedEffect
+                                    }
+                                    if (revealedCount >= segments.size) return@LaunchedEffect
+                                    while (revealedCount < segments.size) {
+                                        delay(splitSetting.bubbleSplitDelayMs)
+                                        revealedCount += 1
+                                    }
+                                }
+
+                                // Wrap in Column so main bubble renders ABOVE voice bubble
+                                Column {
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        segments.forEachIndexed { index, segment ->
+                                            AnimatedVisibility(
+                                                visible = index < revealedCount,
+                                                enter = fadeIn(),
+                                            ) {
+                                                RenderAiTextSegment(
+                                                    text = segment,
+                                                    showBubble = splitSetting.showAssistantBubble,
+                                                    bubbleShape = aiBubbleShape,
+                                                    bubbleColor = aiBubbleColor,
+                                                    bubbleBorder = bubbleBorder,
+                                                    textStyle = aiTextStyle,
+                                                    assistant = assistant,
+                                                    quickMessages = settings.quickMessages,
+                                                    handleClickCitation = handleClickCitation,
+                                                )
+                                            }
+                                        }
+                                    }
 
                                 // Render voice bubble below the main bubble if voice block exists
                                 if (voiceContent != null) {
@@ -784,6 +776,96 @@ private fun MessagePartsBlock(
             ) {
                 Text(stringResource(R.string.citations_count, annotations.size))
             }
+        }
+    }
+}
+
+/**
+ * 渲染单条 AI 文本气泡。
+ *
+ * 多气泡分条时，每一段各调用一次；不分条时整条调用一次。
+ * 三种情形与原「整条文本」渲染完全一致，只是把同一套样式跑 N 遍：
+ * 纯表情 → 表情气泡；开启气泡样式 → Surface 包裹；未开启 → 裸 Markdown。
+ */
+@Composable
+private fun RenderAiTextSegment(
+    text: String,
+    showBubble: Boolean,
+    bubbleShape: Shape,
+    bubbleColor: Color,
+    bubbleBorder: BorderStroke?,
+    textStyle: TextStyle,
+    assistant: Assistant?,
+    quickMessages: List<QuickMessage>,
+    handleClickCitation: (String) -> Unit,
+) {
+    val isPureSticker = isPureStickerMessage(text)
+    val mixedStickerIds = if (!isPureSticker) extractAllStickerIds(text) else emptyList()
+
+    if (isPureSticker) {
+        Surface(
+            modifier = Modifier.animateContentSize(),
+            shape = bubbleShape,
+            color = bubbleColor,
+            border = bubbleBorder,
+        ) {
+            Column(modifier = Modifier.padding(8.dp)) {
+                StickerInlineContent(
+                    text = text,
+                    quickMessages = quickMessages,
+                )
+            }
+        }
+    } else if (showBubble) {
+        Surface(
+            modifier = Modifier.animateContentSize(),
+            shape = bubbleShape,
+            color = bubbleColor,
+            border = bubbleBorder,
+        ) {
+            Column(modifier = Modifier.padding(8.dp)) {
+                MarkdownBlock(
+                    content = (if (mixedStickerIds.isNotEmpty()) stripStickerTag(text) else text).replaceRegexes(
+                        assistant = assistant,
+                        scope = AssistantAffectScope.ASSISTANT,
+                        visual = true,
+                    ),
+                    style = textStyle,
+                    onClickCitation = handleClickCitation,
+                )
+                AiSegmentStickerRow(mixedStickerIds, quickMessages)
+            }
+        }
+    } else {
+        Column {
+            MarkdownBlock(
+                content = (if (mixedStickerIds.isNotEmpty()) stripStickerTag(text) else text).replaceRegexes(
+                    assistant = assistant,
+                    scope = AssistantAffectScope.ASSISTANT,
+                    visual = true,
+                ),
+                onClickCitation = handleClickCitation,
+                modifier = Modifier.animateContentSize()
+            )
+            AiSegmentStickerRow(mixedStickerIds, quickMessages)
+        }
+    }
+}
+
+/** 单段气泡里附带的表情包（与改造前逐字一致的排版） */
+@Composable
+private fun AiSegmentStickerRow(
+    stickerIds: List<String>,
+    quickMessages: List<QuickMessage>,
+) {
+    if (stickerIds.isEmpty()) return
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        stickerIds.forEach { sid ->
+            StickerAppendedImage(
+                stickerId = sid,
+                quickMessages = quickMessages,
+                modifier = Modifier.padding(top = 4.dp),
+            )
         }
     }
 }

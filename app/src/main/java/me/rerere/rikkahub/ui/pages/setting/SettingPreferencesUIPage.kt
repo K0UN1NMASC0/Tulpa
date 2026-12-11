@@ -17,6 +17,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
@@ -184,6 +186,71 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
                             }
                         }
                     )
+                    item(
+                        headlineContent = { Text("多气泡分条") },
+                        supportingContent = { Text("把一条回复按分隔符拆成多条短气泡，逐条显示；只对开关打开后新生成的回复生效") },
+                        trailingContent = {
+                            Switch(
+                                checked = displaySetting.bubbleSplitEnabled,
+                                onCheckedChange = { checked ->
+                                    updateDisplaySetting(
+                                        displaySetting.copy(
+                                            bubbleSplitEnabled = checked,
+                                            // 打开时打点：只有此刻之后新建的消息才会分条，历史消息保持原样
+                                            bubbleSplitSinceMs = if (checked) {
+                                                System.currentTimeMillis()
+                                            } else {
+                                                displaySetting.bubbleSplitSinceMs
+                                            },
+                                        )
+                                    )
+                                }
+                            )
+                        },
+                    )
+                    if (displaySetting.bubbleSplitEnabled) {
+                        item(
+                            headlineContent = { Text("分条分隔符") },
+                            supportingContent = {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    OutlinedTextField(
+                                        value = displaySetting.bubbleSplitSeparator,
+                                        onValueChange = {
+                                            updateDisplaySetting(displaySetting.copy(bubbleSplitSeparator = it))
+                                        },
+                                        singleLine = true,
+                                        placeholder = { Text("【分】") },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    Text(
+                                        text = "模型会用这个符号分段，留空则回退为【分】。",
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                }
+                            },
+                        )
+                        item(
+                            headlineContent = { Text("短气泡间隔") },
+                            supportingContent = {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Slider(
+                                        value = displaySetting.bubbleSplitDelayMs.toFloat(),
+                                        onValueChange = {
+                                            updateDisplaySetting(displaySetting.copy(bubbleSplitDelayMs = it.toLong()))
+                                        },
+                                        valueRange = 0f..1000f,
+                                        steps = 9,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(text = "${displaySetting.bubbleSplitDelayMs}ms")
+                                }
+                            },
+                        )
+                    }
                     item(
                         headlineContent = { Text(stringResource(R.string.setting_display_page_chat_list_model_icon_title)) },
                         supportingContent = { Text(stringResource(R.string.setting_display_page_chat_list_model_icon_desc)) },

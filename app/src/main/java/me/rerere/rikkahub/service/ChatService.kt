@@ -53,6 +53,7 @@ import me.rerere.rikkahub.data.ai.tools.createSkillTools
 import me.rerere.rikkahub.data.ai.tools.createWorkspaceTools
 import me.rerere.rikkahub.data.files.SkillManager
 import me.rerere.rikkahub.data.ai.transformers.Base64ImageToLocalFileTransformer
+import me.rerere.rikkahub.data.ai.transformers.BubbleSplitTransformer
 import me.rerere.rikkahub.data.ai.transformers.DocumentAsPromptTransformer
 import me.rerere.rikkahub.data.ai.transformers.OcrTransformer
 import me.rerere.rikkahub.data.ai.transformers.OmbreBrainTransformer
@@ -538,6 +539,7 @@ class ChatService(
                     add(WeatherContextTransformer(context))
                     add(TimestampInjectionTransformer)
                     add(StickerListTransformer)
+                    add(BubbleSplitTransformer)
                 },
                 outputTransformers = outputTransformers,
                 tools = buildList {

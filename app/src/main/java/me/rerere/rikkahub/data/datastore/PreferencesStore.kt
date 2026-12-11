@@ -627,6 +627,15 @@ data class DisplaySetting(
     val userAvatarFrame: AvatarFrame = AvatarFrame.EMPTY,
     val assistantAvatarFrame: AvatarFrame = AvatarFrame.EMPTY,
     val bubbleColorConfig: BubbleColorConfig = BubbleColorConfig.DEFAULT,
+    // ===== 多气泡分条（全局开关，不挂助手）=====
+    /** 是否把回复按分隔符拆成多条短气泡 */
+    val bubbleSplitEnabled: Boolean = false,
+    /** 分条分隔符（普通字符串，非正则） */
+    val bubbleSplitSeparator: String = "【分】",
+    /** 短气泡之间的间隔（毫秒） */
+    val bubbleSplitDelayMs: Long = 200L,
+    /** 开关最近一次被打开的时刻（epoch millis）；早于它的历史消息不分条，0 表示从未开启 */
+    val bubbleSplitSinceMs: Long = 0L,
 )
 
 @Serializable
