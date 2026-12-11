@@ -107,7 +107,7 @@ jobs:
           ./gradlew assembleRelease
 
       - name: Run unit tests (ToolDeferral)
-        run: ./gradlew testDebugUnitTest --tests "me.rerere.rikkahub.data.ai.tools.ToolDeferralTest"
+        run: ./gradlew :app:testDebugUnitTest --tests "me.rerere.rikkahub.data.ai.tools.ToolDeferralTest"
 
       - name: Get version info
         id: version
