@@ -1,12 +1,23 @@
 package me.rerere.rikkahub.ui.pages.setting
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -16,12 +27,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.datastore.DisplaySetting
+import me.rerere.rikkahub.data.model.BubbleColorConfig
+import me.rerere.rikkahub.data.model.BubblePreset
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.components.ui.Select
@@ -136,26 +153,73 @@ fun SettingPreferencesBeautifyPage(vm: SettingVM = koinViewModel()) {
                     item(
                         headlineContent = { Text("配色预设") },
                         supportingContent = {
-                            Select(
-                                options = me.rerere.rikkahub.data.model.BubbleColorConfig.PRESETS,
-                                selectedOption = me.rerere.rikkahub.data.model.BubbleColorConfig.PRESETS.find {
-                                    it.id == displaySetting.bubbleColorConfig.presetId
-                                } ?: me.rerere.rikkahub.data.model.BubbleColorConfig.PRESETS.first(),
-                                onOptionSelected = { preset ->
+                            BubblePresetStrip(
+                                presets = BubbleColorConfig.PRESETS,
+                                selectedId = displaySetting.bubbleColorConfig.presetId,
+                                onSelect = { preset ->
                                     updateDisplaySetting(
                                         displaySetting.copy(
-                                            bubbleColorConfig = me.rerere.rikkahub.data.model.BubbleColorConfig.fromPreset(preset)
+                                            bubbleColorConfig = BubbleColorConfig.fromPreset(preset)
                                         )
                                     )
                                 },
-                                modifier = Modifier
-                                    .padding(top = 4.dp)
-                                    .fillMaxWidth(),
-                                optionToString = { it.name },
+                                modifier = Modifier.padding(top = 8.dp),
                             )
                         },
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BubblePresetStrip(
+    presets: List<BubblePreset>,
+    selectedId: String,
+    onSelect: (BubblePreset) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(presets, key = { it.id }) { preset ->
+            val selected = preset.id == selectedId
+            Column(
+                modifier = Modifier
+                    .width(112.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable { onSelect(preset) }
+                    .border(
+                        width = if (selected) 2.dp else 1.dp,
+                        color = if (selected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.outlineVariant,
+                        shape = RoundedCornerShape(14.dp),
+                    )
+                    .padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                    Box(
+                        modifier = Modifier
+                            .width(56.dp)
+                            .height(18.dp)
+                            .background(Color(preset.userBubble.toInt()), RoundedCornerShape(preset.cornerRadius.dp)),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .width(68.dp)
+                        .height(18.dp)
+                        .background(Color(preset.aiBubble.toInt()), RoundedCornerShape(preset.cornerRadius.dp)),
+                )
+                Text(
+                    text = preset.name,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
