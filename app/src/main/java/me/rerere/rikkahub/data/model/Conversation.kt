@@ -31,6 +31,11 @@ data class Conversation(
     val workspaceCwd: String? = null,
     // 所属文件夹（助手内分组），null 表示未归入任何文件夹
     val folderId: Uuid? = null,
+    // 压缩生成的长期记忆（第一人称日记摘要）。不进消息流、聊天页不渲染，
+    // 只在生成时追加到 system prompt 尾部。旧备份缺这两个字段时按「还没有记忆」处理。
+    val memorySummary: String = "",
+    // 这份记忆已经覆盖到的最新消息时间（epoch millis），0 表示未知；留给后续压缩只总结增量用
+    val summaryCoveredAt: Long = 0L,
     @Transient
     val newConversation: Boolean = false
 ) {

@@ -362,6 +362,8 @@ class ConversationRepository(
             lorebookIds = JsonInstant.encodeToString(conversation.lorebookIds),
             workspaceCwd = conversation.workspaceCwd ?: "",
             folderId = conversation.folderId?.toString() ?: "",
+            memorySummary = conversation.memorySummary,
+            summaryCoveredAt = conversation.summaryCoveredAt,
         )
     }
 
@@ -383,6 +385,8 @@ class ConversationRepository(
             lorebookIds = JsonInstant.decodeFromString(conversationEntity.lorebookIds),
             workspaceCwd = conversationEntity.workspaceCwd.ifEmpty { null },
             folderId = conversationEntity.folderId.ifEmpty { null }?.let { Uuid.parse(it) },
+            memorySummary = conversationEntity.memorySummary,
+            summaryCoveredAt = conversationEntity.summaryCoveredAt,
         )
     }
 
@@ -410,6 +414,16 @@ class ConversationRepository(
         conversationDAO.updateFolderId(
             id = conversationId.toString(),
             folderId = folderId?.toString() ?: ""
+        )
+    }
+
+    /**
+     * 单列更新会话长期记忆。刻意不走整对象保存：会话未加载时整对象会把消息覆盖成空。
+     */
+    suspend fun updateConversationMemorySummary(conversationId: Uuid, summary: String) {
+        conversationDAO.updateMemorySummary(
+            id = conversationId.toString(),
+            summary = summary,
         )
     }
 

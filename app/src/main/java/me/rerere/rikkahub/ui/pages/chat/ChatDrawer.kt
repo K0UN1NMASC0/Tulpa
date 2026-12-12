@@ -5,11 +5,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -54,6 +57,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
+import me.rerere.hugeicons.stroke.AiBrain01
 import me.rerere.hugeicons.stroke.ChartColumn
 import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.hugeicons.stroke.Folder01
@@ -70,6 +74,13 @@ import me.rerere.hugeicons.stroke.Sparkles
 import me.rerere.hugeicons.stroke.TransactionHistory
 import me.rerere.hugeicons.stroke.Voice
 import me.rerere.rikkahub.R
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
+import me.rerere.rikkahub.data.datastore.getCurrentAssistant
+import me.rerere.rikkahub.data.model.Avatar
+import androidx.compose.foundation.layout.height
+import me.rerere.ai.core.MessageRole
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.datastore.GlassStyle
 import me.rerere.rikkahub.data.datastore.Settings
@@ -84,6 +95,10 @@ import me.rerere.rikkahub.ui.components.ui.Tooltip
 import me.rerere.rikkahub.ui.components.ui.UIAvatar
 import me.rerere.rikkahub.ui.components.ui.UpdateCard
 import androidx.compose.ui.draw.clip
+import kotlin.time.Clock
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.context.Navigator
 import com.dokar.sonner.ToastType
@@ -164,6 +179,15 @@ fun ChatDrawerContent(
     // Menu popup 状态
     var showMenuPopup by remember { mutableStateOf(false) }
 
+    // 今天对方回复了多少次（按消息条数算，不按气泡数）
+    val todayAiCount = remember(current) {
+        val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+        current.messageNodes.count { node ->
+            val message = node.messages.getOrNull(node.selectIndex)
+            message != null && message.role == MessageRole.ASSISTANT && message.createdAt.date == today
+        }
+    }
+
     ModalDrawerSheet(
         modifier = Modifier.width(300.dp)
     ) {
@@ -180,62 +204,24 @@ fun ChatDrawerContent(
                 onClick = { navController.navigate(Screen.Backup) },
             )
 
-            // 用户头像和昵称自定义区域
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                UIAvatar(
-                    name = settings.displaySetting.userNickname.ifBlank { stringResource(R.string.user_default_name) },
-                    value = settings.displaySetting.userAvatar,
-                    onUpdate = { newAvatar ->
-                        vm.updateSettings(
-                            settings.copy(
-                                displaySetting = settings.displaySetting.copy(
-                                    userAvatar = newAvatar
-                                )
+            // 头像卡片：盘子垫在下面，助手和用户两个头像并排坐在盘子上
+            DrawerProfileCard(
+                assistantName = settings.getCurrentAssistant().name.ifBlank { "Koun" },
+                assistantAvatar = settings.getCurrentAssistant().avatar,
+                userName = settings.displaySetting.userNickname.ifBlank { stringResource(R.string.user_default_name) },
+                userAvatar = settings.displaySetting.userAvatar,
+                onUpdateUserAvatar = { newAvatar ->
+                    vm.updateSettings(
+                        settings.copy(
+                            displaySetting = settings.displaySetting.copy(
+                                userAvatar = newAvatar
                             )
                         )
-                    },
-                    modifier = Modifier.size(50.dp),
-                )
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            text = settings.displaySetting.userNickname.ifBlank { stringResource(R.string.user_default_name) },
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.clickable {
-                                nicknameEditState.open(settings.displaySetting.userNickname)
-                            }
-                        )
-
-                        Icon(
-                            imageVector = HugeIcons.PencilEdit01,
-                            contentDescription = "Edit",
-                            modifier = Modifier
-                                .onClick {
-                                    nicknameEditState.open(settings.displaySetting.userNickname)
-                                }
-                                .size(LocalTextStyle.current.fontSize.toDp())
-                        )
-                    }
-                    Greeting(
-                        style = MaterialTheme.typography.labelMedium,
                     )
-                }
-            }
+                },
+                onEditNickname = { nicknameEditState.open(settings.displaySetting.userNickname) },
+                todayCount = todayAiCount,
+            )
 
             DrawerActions(navController = navController)
 
@@ -310,8 +296,18 @@ fun ChatDrawerContent(
                 }
             )
 
+            AnniversaryRow(
+                anniversaryDate = settings.anniversaryDate,
+                onSet = { date -> vm.updateSettings(settings.copy(anniversaryDate = date)) },
+            )
+
+            MemoryRow(
+                summary = current.memorySummary,
+                onSave = { vm.updateMemorySummary(it) },
+            )
+
             Row(
-                horizontalArrangement = Arrangement.SpaceAround,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -389,8 +385,6 @@ fun ChatDrawerContent(
                         navController.navigate(Screen.VoiceArchive)
                     },
                 )
-
-                Spacer(Modifier.width(8.dp))
 
                 DrawerAction(
                     icon = {
@@ -929,6 +923,251 @@ private fun AssistantItem(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
+        }
+    }
+}
+
+/** 相遇纪念日：显示「相遇第 N 天」，点击可设置/修改 */
+@Composable
+private fun AnniversaryRow(
+    anniversaryDate: String,
+    onSet: (String) -> Unit,
+) {
+    var showDialog by remember { mutableStateOf(false) }
+    val days = remember(anniversaryDate) {
+        runCatching {
+            val start = LocalDate.parse(anniversaryDate)
+            val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+            today.toEpochDays() - start.toEpochDays() + 1
+        }.getOrNull()
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .clickable { showDialog = true }
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = HugeIcons.InLove,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+            text = if (days != null && days > 0) "与你相遇第 $days 天" else "点此设置相遇纪念日",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+        )
+    }
+    if (showDialog) {
+        var input by remember { mutableStateOf(anniversaryDate) }
+        AlertDialog(
+            onDismissRequest = { showDialog = false },
+            title = { Text("相遇纪念日") },
+            text = {
+                Column {
+                    Text("填你们相遇的日期，格式 2026-12-12")
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = { input = it },
+                        singleLine = true,
+                        placeholder = { Text("YYYY-MM-DD") },
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val trimmed = input.trim()
+                        if (runCatching { LocalDate.parse(trimmed) }.isSuccess) {
+                            onSet(trimmed)
+                            showDialog = false
+                        }
+                    }
+                ) { Text("保存") }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            onSet("")
+                            showDialog = false
+                        }
+                    ) { Text("清除") }
+                    TextButton(onClick = { showDialog = false }) { Text("取消") }
+                }
+            },
+        )
+    }
+}
+/** 长期记忆：压缩生成的日记摘要，只交给模型，聊天页不显示气泡 */
+@Composable
+private fun MemoryRow(
+    summary: String,
+    onSave: (String) -> Unit,
+) {
+    var showDialog by remember { mutableStateOf(false) }
+    val chars = remember(summary) { summary.trim().length }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .clickable { showDialog = true }
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = HugeIcons.AiBrain01,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+            text = if (chars > 0) "共同记忆 · $chars 字" else "还没有长期记忆",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+        )
+    }
+    if (showDialog) {
+        var input by remember(summary) { mutableStateOf(summary) }
+        AlertDialog(
+            onDismissRequest = { showDialog = false },
+            title = { Text("共同记忆") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "压缩聊天记录时生成的日记。不会出现在聊天里，只在生成回复时悄悄交给模型看。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = { input = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        maxLines = 8,
+                        placeholder = { Text("还没有记忆。压缩一次聊天，或在这里自己写。") },
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onSave(input)
+                        showDialog = false
+                    }
+                ) { Text("保存") }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            onSave("")
+                            showDialog = false
+                        }
+                    ) { Text("清空") }
+                    TextButton(onClick = { showDialog = false }) { Text("取消") }
+                }
+            },
+        )
+    }
+}
+
+/** 盘子素材（已裁到盘子内容 + 顶部留白）的宽高比，让头像位置可预测 */
+private const val PLATE_ASPECT = 752f / 534f
+/** 盘子是白瓷，文字用固定暖深色；否则深色主题下白字压白盘会看不见 */
+private val PlateTextStrong = Color(0xFF5E4A43)
+private val PlateTextWeak = Color(0xFF8C766C)
+
+/**
+ * 侧栏头像卡片：助手与用户的头像并排「坐在」盘子上（对齐洛卡 2026-12-12 给的示意图），
+ * 名字与「今天聊了 N 句」也压在盘子内，用暖深色保证白瓷上可读。
+ */
+@Composable
+private fun DrawerProfileCard(
+    assistantName: String,
+    assistantAvatar: Avatar,
+    userName: String,
+    userAvatar: Avatar,
+    onUpdateUserAvatar: (Avatar) -> Unit,
+    onEditNickname: () -> Unit,
+    todayCount: Int,
+) {
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val plateHeight = maxWidth / PLATE_ASPECT
+        val avatarSize = maxWidth * 0.37f
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(plateHeight),
+        ) {
+            Image(
+                painter = painterResource(R.drawable.plate_1),
+                contentDescription = null,
+                modifier = Modifier.matchParentSize(),
+                contentScale = ContentScale.FillBounds,
+            )
+            // 两个头像并排相切，坐在盘子内沿偏上的位置
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .offset(y = plateHeight * 0.03f),
+                horizontalArrangement = Arrangement.spacedBy(0.dp),
+            ) {
+                UIAvatar(
+                    name = assistantName,
+                    value = assistantAvatar,
+                    modifier = Modifier.size(avatarSize),
+                )
+                UIAvatar(
+                    name = userName,
+                    value = userAvatar,
+                    onUpdate = onUpdateUserAvatar,
+                    modifier = Modifier.size(avatarSize),
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = plateHeight * 0.11f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(MaterialTheme.shapes.small)
+                        .clickable { onEditNickname() }
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "$assistantName · $userName",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = PlateTextStrong,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Icon(
+                        imageVector = HugeIcons.PencilEdit01,
+                        contentDescription = "改昵称",
+                        modifier = Modifier.size(11.dp),
+                        tint = PlateTextWeak,
+                    )
+                }
+                Text(
+                    text = if (todayCount > 0) "今天聊了 $todayCount 句" else "今天还没说话",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = PlateTextWeak,
+                )
             }
         }
     }

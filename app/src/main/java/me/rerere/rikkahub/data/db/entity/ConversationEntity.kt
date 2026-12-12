@@ -32,4 +32,8 @@ data class ConversationEntity(
     val workspaceCwd: String = "",
     @ColumnInfo("folder_id", defaultValue = "")
     val folderId: String = "",
+    @ColumnInfo("memory_summary", defaultValue = "")
+    val memorySummary: String = "",
+    @ColumnInfo("summary_covered_at", defaultValue = "0")
+    val summaryCoveredAt: Long = 0,
 )

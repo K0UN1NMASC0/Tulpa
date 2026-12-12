@@ -106,6 +106,13 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease
 
+      - name: Run unit tests
+        run: |
+          ./gradlew :app:testDebugUnitTest --no-configuration-cache \
+            --tests "me.rerere.rikkahub.utils.BubbleSplitTest" \
+            --tests "me.rerere.rikkahub.utils.ConversationMemoryTest" \
+            --tests "me.rerere.rikkahub.data.ai.tools.ToolDeferralTest"
+
       - name: Get version info
         id: version
         run: |

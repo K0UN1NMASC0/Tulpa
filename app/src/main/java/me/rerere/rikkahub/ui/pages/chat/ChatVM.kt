@@ -232,6 +232,13 @@ class ChatVM(
         return chatService.forkConversationAtMessage(_conversationId, message.id)
     }
 
+    /** 编辑 / 清空会话长期记忆（压缩生成的日记，不进消息流） */
+    fun updateMemorySummary(summary: String) {
+        viewModelScope.launch {
+            chatService.updateConversationMemorySummary(_conversationId, summary)
+        }
+    }
+
     fun deleteMessage(message: UIMessage) {
         viewModelScope.launch {
             chatService.deleteMessage(_conversationId, message)
