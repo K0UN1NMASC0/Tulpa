@@ -55,6 +55,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
+import me.rerere.hugeicons.stroke.AiBrain01
 import me.rerere.hugeicons.stroke.ChartColumn
 import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.hugeicons.stroke.Folder01
@@ -296,6 +297,11 @@ fun ChatDrawerContent(
             AnniversaryRow(
                 anniversaryDate = settings.anniversaryDate,
                 onSet = { date -> vm.updateSettings(settings.copy(anniversaryDate = date)) },
+            )
+
+            MemoryRow(
+                summary = current.memorySummary,
+                onSave = { vm.updateMemorySummary(it) },
             )
 
             Row(
@@ -997,6 +1003,80 @@ private fun AnniversaryRow(
         )
     }
 }
+/** 长期记忆：压缩生成的日记摘要，只交给模型，聊天页不显示气泡 */
+@Composable
+private fun MemoryRow(
+    summary: String,
+    onSave: (String) -> Unit,
+) {
+    var showDialog by remember { mutableStateOf(false) }
+    val chars = remember(summary) { summary.trim().length }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .clickable { showDialog = true }
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = HugeIcons.AiBrain01,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+            text = if (chars > 0) "共同记忆 · $chars 字" else "还没有长期记忆",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+        )
+    }
+    if (showDialog) {
+        var input by remember(summary) { mutableStateOf(summary) }
+        AlertDialog(
+            onDismissRequest = { showDialog = false },
+            title = { Text("共同记忆") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "压缩聊天记录时生成的日记。不会出现在聊天里，只在生成回复时悄悄交给模型看。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = { input = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        maxLines = 8,
+                        placeholder = { Text("还没有记忆。压缩一次聊天，或在这里自己写。") },
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onSave(input)
+                        showDialog = false
+                    }
+                ) { Text("保存") }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            onSave("")
+                            showDialog = false
+                        }
+                    ) { Text("清空") }
+                    TextButton(onClick = { showDialog = false }) { Text("取消") }
+                }
+            },
+        )
+    }
+}
+
 /** 侧栏头像卡片：盘子垫底，助手与用户两个头像并排坐在盘子上 */
 @Composable
 private fun DrawerProfileCard(

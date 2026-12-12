@@ -47,6 +47,7 @@ import me.rerere.rikkahub.data.datastore.findProvider
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.AssistantMemory
 import me.rerere.rikkahub.data.repository.MemoryRepository
+import me.rerere.rikkahub.utils.ConversationMemory
 import me.rerere.rikkahub.utils.applyPlaceholders
 import java.util.Locale
 import kotlin.time.Clock
@@ -83,6 +84,7 @@ class GenerationHandler(
         conversationSystemPrompt: String? = null,
         conversationModeInjectionIds: Set<Uuid> = emptySet(),
         conversationLorebookIds: Set<Uuid> = emptySet(),
+        conversationMemorySummary: String? = null,
         workspaceCwd: String? = null,
     ): Flow<GenerationChunk> = flow {
         val provider = model.findProvider(settings.providers) ?: error("Provider not found")
@@ -165,6 +167,7 @@ class GenerationHandler(
                     conversationSystemPrompt = conversationSystemPrompt,
                     conversationModeInjectionIds = conversationModeInjectionIds,
                     conversationLorebookIds = conversationLorebookIds,
+                    conversationMemorySummary = conversationMemorySummary,
                     workspaceCwd = workspaceCwd,
                 )
                 messages = messages.visualTransforms(
@@ -364,6 +367,7 @@ class GenerationHandler(
         conversationSystemPrompt: String? = null,
         conversationModeInjectionIds: Set<Uuid> = emptySet(),
         conversationLorebookIds: Set<Uuid> = emptySet(),
+        conversationMemorySummary: String? = null,
         workspaceCwd: String? = null,
     ) {
         val internalMessages = buildList {
@@ -387,6 +391,13 @@ class GenerationHandler(
                 tools.forEach { tool ->
                     appendLine()
                     append(tool.systemPrompt(model, messages))
+                }
+                // 会话长期记忆（压缩生成的日记）：只放在 system 尾部，不进消息流、聊天页不渲染。
+                // 同一份摘要每次生成的尾部文本完全一致，因此不会打断 prompt 缓存。
+                val memoryBlock = ConversationMemory.buildSystemBlock(conversationMemorySummary.orEmpty())
+                if (memoryBlock.isNotEmpty()) {
+                    appendLine()
+                    append(memoryBlock)
                 }
             }
             if (system.isNotBlank()) add(UIMessage.system(prompt = system))
