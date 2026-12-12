@@ -284,6 +284,7 @@ fun ChatInput(
                             modifier = Modifier
                                 .weight(1f)
                                 .horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             // 模型图标已移除：底栏只保留输入与功能按钮，模型切换在「助手设置」里
@@ -314,7 +315,8 @@ fun ChatInput(
                         ) {
                             Icon(
                                 imageVector = HugeIcons.Add01,
-                                contentDescription = stringResource(R.string.more_options)
+                                contentDescription = stringResource(R.string.more_options),
+                                modifier = Modifier.size(20.dp)
                             )
                         }
 
@@ -695,14 +697,11 @@ private fun QuickMessageButton(
     state: ChatInputState,
 ) {
     var showPanel by remember { mutableStateOf(false) }
-    IconButton(
-        onClick = {
-            showPanel = !showPanel
-        }) {
+    ActionIconButton(onClick = { showPanel = !showPanel }) {
         Icon(
             imageVector = TablerIcons.Cat,
             contentDescription = "表情包",
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(20.dp),
         )
     }
     if (showPanel) {

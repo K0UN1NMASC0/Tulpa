@@ -5,12 +5,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -1077,7 +1079,16 @@ private fun MemoryRow(
     }
 }
 
-/** 侧栏头像卡片：盘子垫底，助手与用户两个头像并排坐在盘子上 */
+/** 盘子素材（已裁到盘子内容 + 顶部留白）的宽高比，让头像位置可预测 */
+private const val PLATE_ASPECT = 752f / 534f
+/** 盘子是白瓷，文字用固定暖深色；否则深色主题下白字压白盘会看不见 */
+private val PlateTextStrong = Color(0xFF5E4A43)
+private val PlateTextWeak = Color(0xFF8C766C)
+
+/**
+ * 侧栏头像卡片：助手与用户的头像并排「坐在」盘子上（对齐洛卡 2026-12-12 给的示意图），
+ * 名字与「今天聊了 N 句」也压在盘子内，用暖深色保证白瓷上可读。
+ */
 @Composable
 private fun DrawerProfileCard(
     assistantName: String,
@@ -1088,76 +1099,76 @@ private fun DrawerProfileCard(
     onEditNickname: () -> Unit,
     todayCount: Int,
 ) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(200.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Image(
-            painter = painterResource(R.drawable.plate_1),
-            contentDescription = null,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Fit,
-        )
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val plateHeight = maxWidth / PLATE_ASPECT
+        val avatarSize = maxWidth * 0.37f
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(plateHeight),
         ) {
+            Image(
+                painter = painterResource(R.drawable.plate_1),
+                contentDescription = null,
+                modifier = Modifier.matchParentSize(),
+                contentScale = ContentScale.FillBounds,
+            )
+            // 两个头像并排相切，坐在盘子内沿偏上的位置
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .offset(y = plateHeight * 0.03f),
+                horizontalArrangement = Arrangement.spacedBy(0.dp),
             ) {
                 UIAvatar(
                     name = assistantName,
                     value = assistantAvatar,
-                    modifier = Modifier.size(64.dp),
-                )
-                Icon(
-                    imageVector = HugeIcons.InLove,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(avatarSize),
                 )
                 UIAvatar(
                     name = userName,
                     value = userAvatar,
                     onUpdate = onUpdateUserAvatar,
-                    modifier = Modifier.size(64.dp),
+                    modifier = Modifier.size(avatarSize),
                 )
             }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = plateHeight * 0.11f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Text(
-                    text = assistantName,
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = userName,
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                Row(
                     modifier = Modifier
-                        .clickable { onEditNickname() },
-                )
-                Icon(
-                    imageVector = HugeIcons.PencilEdit01,
-                    contentDescription = "Edit",
-                    modifier = Modifier
+                        .clip(MaterialTheme.shapes.small)
                         .clickable { onEditNickname() }
-                        .size(12.dp),
-                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "$assistantName · $userName",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = PlateTextStrong,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Icon(
+                        imageVector = HugeIcons.PencilEdit01,
+                        contentDescription = "改昵称",
+                        modifier = Modifier.size(11.dp),
+                        tint = PlateTextWeak,
+                    )
+                }
+                Text(
+                    text = if (todayCount > 0) "今天聊了 $todayCount 句" else "今天还没说话",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = PlateTextWeak,
                 )
             }
-            Text(
-                text = if (todayCount > 0) "今天聊了 $todayCount 句" else "今天还没说话",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-            )
         }
     }
 }
