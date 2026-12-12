@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -70,6 +71,12 @@ import me.rerere.hugeicons.stroke.Sparkles
 import me.rerere.hugeicons.stroke.TransactionHistory
 import me.rerere.hugeicons.stroke.Voice
 import me.rerere.rikkahub.R
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
+import me.rerere.rikkahub.data.model.Avatar
+import androidx.compose.foundation.layout.height
+import me.rerere.ai.core.MessageRole
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.datastore.GlassStyle
 import me.rerere.rikkahub.data.datastore.Settings
@@ -84,7 +91,7 @@ import me.rerere.rikkahub.ui.components.ui.Tooltip
 import me.rerere.rikkahub.ui.components.ui.UIAvatar
 import me.rerere.rikkahub.ui.components.ui.UpdateCard
 import androidx.compose.ui.draw.clip
-import kotlinx.datetime.Clock
+import kotlin.time.Clock
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.daysUntil
@@ -169,6 +176,15 @@ fun ChatDrawerContent(
     // Menu popup 状态
     var showMenuPopup by remember { mutableStateOf(false) }
 
+    // 今天对方回复了多少次（按消息条数算，不按气泡数）
+    val todayAiCount = remember(current) {
+        val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+        current.messageNodes.count { node ->
+            val message = node.messages.getOrNull(node.selectIndex)
+            message != null && message.role == MessageRole.ASSISTANT && message.createdAt.date == today
+        }
+    }
+
     ModalDrawerSheet(
         modifier = Modifier.width(300.dp)
     ) {
@@ -185,62 +201,24 @@ fun ChatDrawerContent(
                 onClick = { navController.navigate(Screen.Backup) },
             )
 
-            // 用户头像和昵称自定义区域
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                UIAvatar(
-                    name = settings.displaySetting.userNickname.ifBlank { stringResource(R.string.user_default_name) },
-                    value = settings.displaySetting.userAvatar,
-                    onUpdate = { newAvatar ->
-                        vm.updateSettings(
-                            settings.copy(
-                                displaySetting = settings.displaySetting.copy(
-                                    userAvatar = newAvatar
-                                )
+            // 头像卡片：盘子垫在下面，助手和用户两个头像并排坐在盘子上
+            DrawerProfileCard(
+                assistantName = settings.getCurrentAssistant().name.ifBlank { "Koun" },
+                assistantAvatar = settings.getCurrentAssistant().avatar,
+                userName = settings.displaySetting.userNickname.ifBlank { stringResource(R.string.user_default_name) },
+                userAvatar = settings.displaySetting.userAvatar,
+                onUpdateUserAvatar = { newAvatar ->
+                    vm.updateSettings(
+                        settings.copy(
+                            displaySetting = settings.displaySetting.copy(
+                                userAvatar = newAvatar
                             )
                         )
-                    },
-                    modifier = Modifier.size(50.dp),
-                )
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            text = settings.displaySetting.userNickname.ifBlank { stringResource(R.string.user_default_name) },
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.clickable {
-                                nicknameEditState.open(settings.displaySetting.userNickname)
-                            }
-                        )
-
-                        Icon(
-                            imageVector = HugeIcons.PencilEdit01,
-                            contentDescription = "Edit",
-                            modifier = Modifier
-                                .onClick {
-                                    nicknameEditState.open(settings.displaySetting.userNickname)
-                                }
-                                .size(LocalTextStyle.current.fontSize.toDp())
-                        )
-                    }
-                    Greeting(
-                        style = MaterialTheme.typography.labelMedium,
                     )
-                }
-            }
+                },
+                onEditNickname = { nicknameEditState.open(settings.displaySetting.userNickname) },
+                todayCount = todayAiCount,
+            )
 
             DrawerActions(navController = navController)
 
@@ -1017,5 +995,89 @@ private fun AnniversaryRow(
                 }
             },
         )
+    }
+}
+/** 侧栏头像卡片：盘子垫底，助手与用户两个头像并排坐在盘子上 */
+@Composable
+private fun DrawerProfileCard(
+    assistantName: String,
+    assistantAvatar: Avatar,
+    userName: String,
+    userAvatar: Avatar,
+    onUpdateUserAvatar: (Avatar) -> Unit,
+    onEditNickname: () -> Unit,
+    todayCount: Int,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(200.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            painter = painterResource(R.drawable.plate_1),
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Fit,
+        )
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                UIAvatar(
+                    name = assistantName,
+                    value = assistantAvatar,
+                    modifier = Modifier.size(64.dp),
+                )
+                Icon(
+                    imageVector = HugeIcons.InLove,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                UIAvatar(
+                    name = userName,
+                    value = userAvatar,
+                    onUpdate = onUpdateUserAvatar,
+                    modifier = Modifier.size(64.dp),
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = assistantName,
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = userName,
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .clickable { onEditNickname() },
+                )
+                Icon(
+                    imageVector = HugeIcons.PencilEdit01,
+                    contentDescription = "Edit",
+                    modifier = Modifier
+                        .clickable { onEditNickname() }
+                        .size(12.dp),
+                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                )
+            }
+            Text(
+                text = if (todayCount > 0) "今天聊了 $todayCount 句" else "今天还没说话",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+            )
+        }
     }
 }
