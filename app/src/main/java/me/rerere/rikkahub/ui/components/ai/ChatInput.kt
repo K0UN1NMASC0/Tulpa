@@ -46,6 +46,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -53,6 +54,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -147,6 +149,9 @@ fun ChatInput(
 ) {
     val toaster = LocalToaster.current
     val assistant = settings.getCurrentAssistant()
+    val quickMessages = remember(settings.quickMessages, assistant.quickMessageIds) {
+        settings.getQuickMessagesOfAssistant(assistant)
+    }
     val hazeTintColor = MaterialTheme.colorScheme.surfaceContainerLow
     val isLiquid = settings.displaySetting.glassStyle == GlassStyle.LIQUID
     val isBlur = settings.displaySetting.glassStyle != GlassStyle.NONE
@@ -283,40 +288,24 @@ fun ChatInput(
                         ) {
                             // 模型图标已移除：底栏只保留输入与功能按钮，模型切换在「助手设置」里
 
-                            // Search
-                            val enableSearchMsg = stringResource(R.string.web_search_enabled)
-                            val disableSearchMsg = stringResource(R.string.web_search_disabled)
-                            val chatModel = settings.getCurrentChatModel()
-                            SearchPickerButton(
+                            // 表情包（猫）
+                            if (quickMessages.isNotEmpty()) {
+                                QuickMessageButton(quickMessages = quickMessages, state = state)
+                            }
+                            // 模型切换（星芒）
+                            ModelStarButton(
+                                settings = settings,
+                                onSelect = onUpdateChatModel,
+                            )
+                            // 联网搜索 + 思考深度（灯泡）
+                            ToolOptionsButton(
                                 enableSearch = enableSearch,
                                 settings = settings,
-                                onToggleSearch = { enabled ->
-                                    onToggleSearch(enabled)
-                                    toaster.show(
-                                        message = if (enabled) enableSearchMsg else disableSearchMsg,
-                                        duration = 1.seconds,
-                                        type = if (enabled) {
-                                            ToastType.Success
-                                        } else {
-                                            ToastType.Normal
-                                        }
-                                    )
-                                },
+                                assistant = assistant,
+                                onToggleSearch = onToggleSearch,
                                 onUpdateSearchService = onUpdateSearchService,
-                                model = chatModel,
+                                onUpdateAssistant = onUpdateAssistant,
                             )
-
-                            // Reasoning
-                            val model = settings.getCurrentChatModel()
-                            if (model?.abilities?.contains(ModelAbility.REASONING) == true) {
-                                ReasoningButton(
-                                    reasoningLevel = assistant.reasoningLevel,
-                                    onUpdateReasoningLevel = {
-                                        onUpdateAssistant(assistant.copy(reasoningLevel = it))
-                                    },
-                                    onlyIcon = true,
-                                )
-                            }
 
                         }
 
@@ -610,11 +599,6 @@ private fun TextInputRow(
                     }
                 }
             },
-            leadingIcon = if (quickMessages.isNotEmpty()) {
-                {
-                    QuickMessageButton(quickMessages = quickMessages, state = state)
-                }
-            } else null,
         )
         if (isFullScreen) {
             FullScreenEditor(state = state) {
@@ -715,11 +699,10 @@ private fun QuickMessageButton(
         onClick = {
             showPanel = !showPanel
         }) {
-        AsyncImage(
-            model = "https://v1.ax1x.com/2026/05/30/NhKKY4.png",
+        Icon(
+            imageVector = TablerIcons.Cat,
             contentDescription = "表情包",
-            modifier = Modifier.size(24.dp),
-            contentScale = ContentScale.Fit,
+            modifier = Modifier.size(22.dp),
         )
     }
     if (showPanel) {
@@ -991,6 +974,105 @@ private fun FullScreenEditor(
                             focusedContainerColor = Color.Transparent,
                             unfocusedContainerColor = Color.Transparent,
                         ),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 模型切换（星芒图标 + 下拉列表） */
+@Composable
+private fun ModelStarButton(
+    settings: Settings,
+    onSelect: (Model) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        ActionIconButton(onClick = { expanded = true }) {
+            Icon(
+                imageVector = TablerIcons.Sparkles,
+                contentDescription = "模型切换",
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+        ) {
+            settings.providers.forEach { provider ->
+                provider.models.forEach { model ->
+                    DropdownMenuItem(
+                        text = { Text("${provider.name} · ${model.displayName}") },
+                        onClick = {
+                            onSelect(model)
+                            expanded = false
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 联网搜索 + 思考深度（灯泡图标，一个入口） */
+@Composable
+private fun ToolOptionsButton(
+    enableSearch: Boolean,
+    settings: Settings,
+    assistant: Assistant,
+    onToggleSearch: (Boolean) -> Unit,
+    onUpdateSearchService: (Int) -> Unit,
+    onUpdateAssistant: (Assistant) -> Unit,
+) {
+    var showSheet by remember { mutableStateOf(false) }
+    val toaster = LocalToaster.current
+    ActionIconButton(onClick = { showSheet = true }) {
+        Icon(
+            imageVector = TablerIcons.Bulb,
+            contentDescription = "联网与思考",
+            modifier = Modifier.size(20.dp),
+        )
+    }
+    if (showSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("联网与思考", style = MaterialTheme.typography.titleMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("联网搜索", modifier = Modifier.weight(1f))
+                    Switch(
+                        checked = enableSearch,
+                        onCheckedChange = { enabled ->
+                            onToggleSearch(enabled)
+                            toaster.show(
+                                message = if (enabled) "已开启联网搜索" else "已关闭联网搜索",
+                                duration = 1.seconds,
+                                type = if (enabled) ToastType.Success else ToastType.Normal,
+                            )
+                        },
+                    )
+                }
+                SearchPickerButton(
+                    enableSearch = enableSearch,
+                    settings = settings,
+                    onToggleSearch = onToggleSearch,
+                    onUpdateSearchService = onUpdateSearchService,
+                    model = settings.getCurrentChatModel(),
+                )
+                if (settings.getCurrentChatModel()?.abilities?.contains(ModelAbility.REASONING) == true) {
+                    ReasoningButton(
+                        reasoningLevel = assistant.reasoningLevel,
+                        onUpdateReasoningLevel = {
+                            onUpdateAssistant(assistant.copy(reasoningLevel = it))
+                        },
                     )
                 }
             }
