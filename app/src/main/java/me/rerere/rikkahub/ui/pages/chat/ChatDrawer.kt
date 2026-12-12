@@ -74,6 +74,7 @@ import me.rerere.rikkahub.R
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.ContentScale
+import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import me.rerere.rikkahub.data.model.Avatar
 import androidx.compose.foundation.layout.height
 import me.rerere.ai.core.MessageRole
@@ -94,7 +95,6 @@ import androidx.compose.ui.draw.clip
 import kotlin.time.Clock
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
-import kotlinx.datetime.daysUntil
 import kotlinx.datetime.toLocalDateTime
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.context.Navigator
@@ -931,7 +931,7 @@ private fun AnniversaryRow(
         runCatching {
             val start = LocalDate.parse(anniversaryDate)
             val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
-            start.daysUntil(today) + 1
+            today.toEpochDays() - start.toEpochDays() + 1
         }.getOrNull()
     }
     Row(
