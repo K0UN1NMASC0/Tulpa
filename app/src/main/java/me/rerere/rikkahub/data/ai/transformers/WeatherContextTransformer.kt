@@ -151,7 +151,7 @@ class WeatherContextTransformer(
             }
             val c = parsed.current ?: return@withContext null
             buildString {
-                append("[洛卡的当前环境 - 自动获取，仅供参考]\n")
+                append("（洛卡那边此刻的环境，知道就好，别刻意念出来）\n")
                 append("位置: (${"%.3f".format(lat)}, ${"%.3f".format(lon)})\n")
                 c.temperature_2m?.let { t -> append("气温: ${"%.1f".format(t)}°C") }
                 c.apparent_temperature?.let { t -> append(" (体感 ${"%.1f".format(t)}°C)") }
@@ -159,7 +159,6 @@ class WeatherContextTransformer(
                 c.relative_humidity_2m?.let { h -> append("湿度: $h%\n") }
                 c.weather_code?.let { code -> append("天气代码: $code (${wmoDesc(code)})\n") }
                 c.wind_speed_10m?.let { w -> append("风速: ${"%.1f".format(w)} km/h\n") }
-                append("[环境信息结束]")
             }
         }
     }

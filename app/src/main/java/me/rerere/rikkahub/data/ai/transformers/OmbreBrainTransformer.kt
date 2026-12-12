@@ -54,7 +54,8 @@ class OmbreBrainTransformer(
         Log.d(TAG, "Injecting OB memories (${memories.length} chars)")
 
         // 注入到system message末尾
-        val injection = "[OmbreBrain 相关记忆]\n$memories\n[记忆结束]"
+        // 2026-12-12 晚：别用「[相关记忆]…[记忆结束]」这种资料框，容易把回复也带成资料口吻。
+        val injection = "（你想起了一些事，自然带着就好，不必逐条念出来）\n$memories"
 
         return messages.map { msg ->
             if (msg.role == MessageRole.SYSTEM) {

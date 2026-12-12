@@ -75,7 +75,7 @@ class ToolDeferral(
 
     private fun buildIndexPrompt(deferred: List<Tool>): String = buildString {
         appendLine()
-        appendLine("[MCP 工具索引] 下列工具的 schema 暂未加载，直接调用会失败，需先调用 $LOAD_TOOLS_NAME：")
+        appendLine("[MCP 工具索引] 这些工具的完整说明还没加载。想用哪个，先调 $LOAD_TOOLS_NAME 说一声：")
         deferred.forEach { tool ->
             append("- ")
             append(tool.name)
@@ -83,7 +83,7 @@ class ToolDeferral(
             append(tool.description.replace(WHITESPACE, " ").trim().take(INDEX_DESCRIPTION_LIMIT))
             appendLine()
         }
-        append("需要其中某个工具时，调用 $LOAD_TOOLS_NAME([\"工具名\"])，下一步即可正常调用。")
+        append("调用 $LOAD_TOOLS_NAME([\"工具名\"]) 之后，下一步就能正常用了。")
     }
 
     private suspend fun activate(args: JsonElement, deferredNames: Set<String>): List<UIMessagePart> {

@@ -37,8 +37,7 @@ object BubbleSplitTransformer : InputMessageTransformer {
             append("\n\n<multi_bubble>")
             append("想换口气、或要把不同的事分开说时，可以用 $separator 把回复分成 2～3 条；")
             append("要说的少就一条说完，不必凑数。")
-            append("这只是排版习惯，不是字数上限：宁可整段说完，也不要把一句话切碎；")
-            append("情绪、细节、称呼、语气词都不要为了分条而省略或压缩。")
+            append("分条只是换气，不是压缩：情绪、细节、称呼、语气词都照常留着。")
             append("</multi_bubble>")
         }
 
