@@ -34,6 +34,24 @@ object BubbleSplit {
      * @param messageCreatedAtMs 消息创建时间（epoch millis）
      * @param enabledSinceMs     开关最近一次被打开的时刻（epoch millis），0 表示从未开启
      */
+    /** 旧版分隔符：历史消息里可能还留着，展示时顺手清掉。 */
+    const val LEGACY_SEPARATOR = "【分】"
+
+    /**
+     * 新方案：模型直接换行，一行就是一条消息，正文里没有任何标记符号。
+     * 历史消息里的旧分隔符先换成换行再切。
+     */
+    fun splitLines(text: String): List<String> {
+        if (text.isBlank()) return listOf(text)
+        // 代码块里有换行，整段别切
+        if (text.contains("```")) return listOf(text.replace(LEGACY_SEPARATOR, " "))
+        val cleaned = text.replace(LEGACY_SEPARATOR, "\n")
+        val segments = cleaned.split("\n")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        return if (segments.size <= 1) listOf(cleaned.trim()) else segments
+    }
+
     fun isEligible(messageCreatedAtMs: Long, enabledSinceMs: Long): Boolean {
         if (enabledSinceMs <= 0L) return false
         if (messageCreatedAtMs <= 0L) return false

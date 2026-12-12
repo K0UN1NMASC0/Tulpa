@@ -286,7 +286,7 @@ fun ChatDrawerContent(
 
             MemoryRow(
                 summary = current.memorySummary,
-                onSave = { vm.updateMemorySummary(it) },
+                onOpen = { navController.navigate(Screen.LongTermMemory(current.id.toString())) },
             )
 
             Row(
@@ -987,19 +987,17 @@ private fun AnniversaryRow(
     }
 }
 /** 长期记忆：压缩生成的日记摘要，只交给模型，聊天页不显示气泡；点开可看 / 可改 / 可清空 */
-@Composable
 private fun MemoryRow(
     summary: String,
-    onSave: (String) -> Unit,
+    onOpen: () -> Unit,
 ) {
-    var showDialog by remember { mutableStateOf(false) }
     val chars = remember(summary) { summary.trim().length }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp)
             .clip(MaterialTheme.shapes.medium)
-            .clickable { showDialog = true }
+            .clickable(onClick = onOpen)
             .padding(horizontal = 6.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1028,47 +1026,7 @@ private fun MemoryRow(
             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
         )
     }
-    if (showDialog) {
-        var input by remember(summary) { mutableStateOf(summary) }
-        AlertDialog(
-            onDismissRequest = { showDialog = false },
-            title = { Text("长期记忆") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "压缩聊天记录时生成的日记。不会出现在聊天里，只在生成回复时悄悄交给模型看。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    OutlinedTextField(
-                        value = input,
-                        onValueChange = { input = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        maxLines = 8,
-                        placeholder = { Text("还没有记忆。压缩一次聊天，或在这里自己写。") },
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onSave(input)
-                        showDialog = false
-                    }
-                ) { Text("保存") }
-            },
-            dismissButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(
-                        onClick = {
-                            onSave("")
-                            showDialog = false
-                        }
-                    ) { Text("清空") }
-                    TextButton(onClick = { showDialog = false }) { Text("取消") }
-                }
-            },
-        )
+}
     }
 }
 
@@ -1094,7 +1052,7 @@ private fun DrawerProfileCard(
     onEditAssistant: () -> Unit,
     todayCount: Int,
 ) {
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth().offset(y = (-6).dp)) {
         val plateWidth = maxWidth * 0.70f
         val plateHeight = plateWidth / PLATE_ASPECT
         val avatarSize = plateWidth * 0.37f
@@ -1117,32 +1075,12 @@ private fun DrawerProfileCard(
                     .offset(y = plateHeight * 0.03f),
                 horizontalArrangement = Arrangement.spacedBy(0.dp),
             ) {
-                Box {
-                    UIAvatar(
+                UIAvatar(
                         name = assistantName,
                         value = assistantAvatar,
                         onClick = onEditAssistant,
                         modifier = Modifier.size(avatarSize),
                     )
-                    // 小铅笔角标：提示这里能进助手设置
-                    Surface(
-                        onClick = onEditAssistant,
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.tertiaryContainer,
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .size(18.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = HugeIcons.PencilEdit01,
-                                contentDescription = "编辑助手",
-                                modifier = Modifier.size(11.dp),
-                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                            )
-                        }
-                    }
-                }
                 UIAvatar(
                     name = userName,
                     value = userAvatar,
@@ -1173,12 +1111,6 @@ private fun DrawerProfileCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
-                    )
-                    Icon(
-                        imageVector = HugeIcons.PencilEdit01,
-                        contentDescription = "改昵称",
-                        modifier = Modifier.size(11.dp),
-                        tint = PlateTextWeak,
                     )
                 }
                 Text(

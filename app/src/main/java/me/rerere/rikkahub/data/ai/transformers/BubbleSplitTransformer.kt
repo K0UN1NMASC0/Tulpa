@@ -31,13 +31,13 @@ object BubbleSplitTransformer : InputMessageTransformer {
         // 模型会按分条规格把话说短，而且【分】会原样留在气泡里。
         if (ctx.assistant.enableTranslationSplit) return messages
 
-        // 分隔符可能是空串（用户误删），此时用默认值兜底
-        val separator = display.bubbleSplitSeparator.ifBlank { "【分】" }
+        // 不再使用任何分隔符：模型直接换行，一行就是一条消息。
+        // 这样正文里干干净净，用户在编辑框里看到的就是正常的句子。
         val injection = buildString {
             append("\n\n<multi_bubble>")
-            append("想换口气、或要把不同的事分开说时，可以用 $separator 把回复分成 2～3 条；")
-            append("要说的少就一条说完，不必凑数。")
-            append("分条只是换气，不是压缩：情绪、细节、称呼、语气词都照常留着。")
+            append("想换口气、或者要把不同的事分开说的时候，就换一行——一行就是一条消息。")
+            append("一条消息只装一口气，长短跟着情绪走：想多说就多写几行，不想分就写成一整段。")
+            append("不要在正文里写任何标记符号、占位符或者分隔符，也不要为了凑条数硬拆句子。")
             append("</multi_bubble>")
         }
 
