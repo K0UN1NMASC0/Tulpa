@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -478,9 +480,10 @@ private fun MessagePartsBlock(
                                 val textClean = stripTimeReminder(textAfterVoiceStrip)
 
                                 // ===== 多气泡分条（仅对开关打开后新生成的消息生效）=====
+                                // 生成过程中也分条：否则流式阶段会把【分】分隔符原样显示出来，
+                                // 生成结束再从一整条跳成多条，观感是「从半条气泡开始重画」。
                                 val splitSetting = settings.displaySetting
                                 val canSplit = splitSetting.bubbleSplitEnabled &&
-                                    !loading &&
                                     // 翻译分离模式：原文与译文放在同一条气泡里（微信式），不做分条
                                     assistant?.enableTranslationSplit != true &&
                                     BubbleSplit.isEligible(messageCreatedAtMs, splitSetting.bubbleSplitSinceMs)
@@ -491,46 +494,23 @@ private fun MessagePartsBlock(
                                         listOf(textClean)
                                     }
                                 }
-                                // 翻译分离模式下不做逐条动画：译文渲染在气泡下方，逐条插入会把译文反复挤动
-                                val animateSegments = segments.size > 1 && lastMessage &&
-                                    assistant?.enableTranslationSplit != true
-                                val segmentsKey = remember(segments) { segments.joinToString("\u0001") }
-                                var revealedCount by rememberSaveable(segmentsKey, animateSegments) {
-                                    mutableStateOf(if (animateSegments) 1 else segments.size)
-                                }
-                                LaunchedEffect(segmentsKey, animateSegments) {
-                                    if (!animateSegments) {
-                                        revealedCount = segments.size
-                                        return@LaunchedEffect
-                                    }
-                                    if (revealedCount >= segments.size) return@LaunchedEffect
-                                    while (revealedCount < segments.size) {
-                                        delay(splitSetting.bubbleSplitDelayMs)
-                                        revealedCount += 1
-                                    }
-                                }
 
                                 // Wrap in Column so main bubble renders ABOVE voice bubble
                                 Column {
                                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        segments.forEachIndexed { index, segment ->
-                                            AnimatedVisibility(
-                                                visible = index < revealedCount,
-                                                enter = fadeIn(),
-                                            ) {
-                                                RenderAiTextSegment(
-                                                    text = segment,
-                                                    showBubble = splitSetting.showAssistantBubble,
-                                                    bubbleShape = aiBubbleShape,
-                                                    bubbleColor = aiBubbleColor,
-                                                    bubbleBorder = bubbleBorder,
-                                                    textStyle = aiTextStyle,
-                                                    assistant = assistant,
-                                                    quickMessages = settings.quickMessages,
-                                                    handleClickCitation = handleClickCitation,
-                                                    translation = translationText,
-                                                )
-                                            }
+                                        segments.forEach { segment ->
+                                            RenderAiTextSegment(
+                                                text = segment,
+                                                showBubble = splitSetting.showAssistantBubble,
+                                                bubbleShape = aiBubbleShape,
+                                                bubbleColor = aiBubbleColor,
+                                                bubbleBorder = bubbleBorder,
+                                                textStyle = aiTextStyle,
+                                                assistant = assistant,
+                                                quickMessages = settings.quickMessages,
+                                                handleClickCitation = handleClickCitation,
+                                                translation = translationText,
+                                            )
                                         }
                                     }
 
@@ -888,19 +868,41 @@ private fun AiStickerBubble(
     }
 }
 
-/** 气泡内的译文（微信语音转文字式：原文在上，译文在下，一条细分割线） */
+/** 气泡内的译文（微信语音转文字式：原文在上，译文在下，一条装饰分隔线） */
 @Composable
 private fun AiSegmentTranslation(translation: String, textStyle: TextStyle) {
-    HorizontalDivider(
-        modifier = Modifier.padding(vertical = 8.dp),
-        thickness = 1.dp,
-        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f),
-    )
+    AiTranslationDivider()
     MarkdownBlock(
         content = translation,
         style = textStyle,
         onClickCitation = {},
     )
+}
+
+/**
+ * 原文与译文之间的装饰分隔线：左端起一枚小圆点，细线一路延到气泡右边。
+ * （洛卡 2026-12-12 给的样子，替换掉原来的纯 HorizontalDivider）
+ */
+@Composable
+private fun AiTranslationDivider(modifier: Modifier = Modifier) {
+    val lineColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.20f)
+    val dotColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(18.dp)
+    ) {
+        val cy = size.height / 2f
+        val dotRadius = 1.8.dp.toPx()
+        val gap = 4.dp.toPx()
+        drawCircle(color = dotColor, radius = dotRadius, center = Offset(dotRadius, cy))
+        drawLine(
+            color = lineColor,
+            start = Offset(dotRadius * 2f + gap, cy),
+            end = Offset(size.width, cy),
+            strokeWidth = 1.dp.toPx(),
+        )
+    }
 }
 
 /** 单段气泡里附带的表情包（与改造前逐字一致的排版） */

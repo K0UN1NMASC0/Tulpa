@@ -153,6 +153,15 @@ class SettingsStore(
 
         // 赞助提醒
         val SPONSOR_ALERT_DISMISSED_AT = intPreferencesKey("sponsor_alert_dismissed_at")
+
+        // 相遇纪念日（ISO yyyy-MM-dd，空串表示未设置）
+        // 注意：新增 Settings 字段时**必须**同时加进这里 + update() + 读取处，
+        // 否则只在内存里生效，退后台重进就被重置（2026-12-12 洛卡反馈的 bug）。
+        val ANNIVERSARY_DATE = stringPreferencesKey("anniversary_date")
+        // MCP 工具 schema 下发策略
+        val TOOL_LOADING_POLICY = stringPreferencesKey("tool_loading_policy")
+        // 语音块渲染开关
+        val ENABLE_VOICE_BLOCK = booleanPreferencesKey("enable_voice_block")
     }
 
     private val dataStore = context.settingsStore
@@ -246,6 +255,11 @@ class SettingsStore(
                 } ?: BackupReminderConfig(),
                 launchCount = preferences[LAUNCH_COUNT] ?: 0,
                 sponsorAlertDismissedAt = preferences[SPONSOR_ALERT_DISMISSED_AT] ?: 0,
+                anniversaryDate = preferences[ANNIVERSARY_DATE] ?: "",
+                toolLoadingPolicy = preferences[TOOL_LOADING_POLICY]
+                    ?.let { name -> ToolLoadingPolicy.entries.firstOrNull { it.name == name } }
+                    ?: ToolLoadingPolicy.AUTO,
+                enableVoiceBlock = preferences[ENABLE_VOICE_BLOCK] != false,
             )
         }
         .map {
@@ -412,6 +426,9 @@ class SettingsStore(
             preferences[BACKUP_REMINDER_CONFIG] = JsonInstant.encodeToString(settings.backupReminderConfig)
             preferences[LAUNCH_COUNT] = settings.launchCount
             preferences[SPONSOR_ALERT_DISMISSED_AT] = settings.sponsorAlertDismissedAt
+            preferences[ANNIVERSARY_DATE] = settings.anniversaryDate
+            preferences[TOOL_LOADING_POLICY] = settings.toolLoadingPolicy.name
+            preferences[ENABLE_VOICE_BLOCK] = settings.enableVoiceBlock
         }
     }
 

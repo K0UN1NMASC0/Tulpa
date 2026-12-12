@@ -58,6 +58,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.AiBrain01
+import me.rerere.hugeicons.stroke.ArrowRight01
 import me.rerere.hugeicons.stroke.ChartColumn
 import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.hugeicons.stroke.Folder01
@@ -220,6 +221,12 @@ fun ChatDrawerContent(
                     )
                 },
                 onEditNickname = { nicknameEditState.open(settings.displaySetting.userNickname) },
+                // 编辑助手改到助手头像上（洛卡 2026-12-12：删掉下面那个旧快捷入口）
+                onEditAssistant = {
+                    navController.navigate(
+                        Screen.AssistantDetail(id = settings.getCurrentAssistant().id.toString())
+                    )
+                },
                 todayCount = todayAiCount,
             )
 
@@ -272,30 +279,6 @@ fun ChatDrawerContent(
                 }
             )
 
-            // 助手选择器
-            AssistantPicker(
-                settings = settings,
-                onUpdateSettings = {
-                    vm.updateSettings(it)
-                    scope.launch {
-                        val id = if (context.readBooleanPreference("create_new_conversation_on_start", true)) {
-                            Uuid.random()
-                        } else {
-                            repo.getConversationsOfAssistant(it.assistantId)
-                                .first()
-                                .firstOrNull()
-                                ?.id ?: Uuid.random()
-                        }
-                        navigateToChatPage(navigator = navController, chatId = id)
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                onClickSetting = {
-                    val currentAssistantId = settings.assistantId
-                    navController.navigate(Screen.AssistantDetail(id = currentAssistantId.toString()))
-                }
-            )
-
             AnniversaryRow(
                 anniversaryDate = settings.anniversaryDate,
                 onSet = { date -> vm.updateSettings(settings.copy(anniversaryDate = date)) },
@@ -307,11 +290,11 @@ fun ChatDrawerContent(
             )
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp)
+                    .padding(horizontal = 4.dp)
             ) {
                 Box {
                     DrawerAction(
@@ -371,8 +354,6 @@ fun ChatDrawerContent(
                         navController.navigate(Screen.Stats)
                     },
                 )
-
-                Spacer(Modifier.weight(1f))
 
                 DrawerAction(
                     icon = {
@@ -1005,7 +986,7 @@ private fun AnniversaryRow(
         )
     }
 }
-/** 长期记忆：压缩生成的日记摘要，只交给模型，聊天页不显示气泡 */
+/** 长期记忆：压缩生成的日记摘要，只交给模型，聊天页不显示气泡；点开可看 / 可改 / 可清空 */
 @Composable
 private fun MemoryRow(
     summary: String,
@@ -1019,7 +1000,7 @@ private fun MemoryRow(
             .padding(horizontal = 8.dp)
             .clip(MaterialTheme.shapes.medium)
             .clickable { showDialog = true }
-            .padding(vertical = 6.dp),
+            .padding(horizontal = 6.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -1030,16 +1011,28 @@ private fun MemoryRow(
             tint = MaterialTheme.colorScheme.primary,
         )
         Text(
-            text = if (chars > 0) "共同记忆 · $chars 字" else "还没有长期记忆",
+            text = if (chars > 0) "长期记忆 · $chars 字" else "长期记忆 · 还没有",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = "查看 / 编辑",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f),
+        )
+        Icon(
+            imageVector = HugeIcons.ArrowRight01,
+            contentDescription = null,
+            modifier = Modifier.size(12.dp),
+            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
         )
     }
     if (showDialog) {
         var input by remember(summary) { mutableStateOf(summary) }
         AlertDialog(
             onDismissRequest = { showDialog = false },
-            title = { Text("共同记忆") },
+            title = { Text("长期记忆") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -1087,7 +1080,8 @@ private val PlateTextWeak = Color(0xFF8C766C)
 
 /**
  * 侧栏头像卡片：助手与用户的头像并排「坐在」盘子上（对齐洛卡 2026-12-12 给的示意图），
- * 名字与「今天聊了 N 句」也压在盘子内，用暖深色保证白瓷上可读。
+ * 名字与「今天聊了 N 句」压在盘子内，用暖深色保证白瓷上可读。
+ * 2026-12-12 晚：整块缩到约七成；点助手头像进助手编辑页（替代原来下面的助手选择器）。
  */
 @Composable
 private fun DrawerProfileCard(
@@ -1097,14 +1091,17 @@ private fun DrawerProfileCard(
     userAvatar: Avatar,
     onUpdateUserAvatar: (Avatar) -> Unit,
     onEditNickname: () -> Unit,
+    onEditAssistant: () -> Unit,
     todayCount: Int,
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val plateHeight = maxWidth / PLATE_ASPECT
-        val avatarSize = maxWidth * 0.37f
+        val plateWidth = maxWidth * 0.70f
+        val plateHeight = plateWidth / PLATE_ASPECT
+        val avatarSize = plateWidth * 0.37f
         Box(
             modifier = Modifier
-                .fillMaxWidth()
+                .align(Alignment.Center)
+                .width(plateWidth)
                 .height(plateHeight),
         ) {
             Image(
@@ -1120,11 +1117,32 @@ private fun DrawerProfileCard(
                     .offset(y = plateHeight * 0.03f),
                 horizontalArrangement = Arrangement.spacedBy(0.dp),
             ) {
-                UIAvatar(
-                    name = assistantName,
-                    value = assistantAvatar,
-                    modifier = Modifier.size(avatarSize),
-                )
+                Box {
+                    UIAvatar(
+                        name = assistantName,
+                        value = assistantAvatar,
+                        onClick = onEditAssistant,
+                        modifier = Modifier.size(avatarSize),
+                    )
+                    // 小铅笔角标：提示这里能进助手设置
+                    Surface(
+                        onClick = onEditAssistant,
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .size(18.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = HugeIcons.PencilEdit01,
+                                contentDescription = "编辑助手",
+                                modifier = Modifier.size(11.dp),
+                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                            )
+                        }
+                    }
+                }
                 UIAvatar(
                     name = userName,
                     value = userAvatar,
@@ -1135,10 +1153,10 @@ private fun DrawerProfileCard(
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = plateHeight * 0.11f),
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = plateHeight * 0.10f),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
             ) {
                 Row(
                     modifier = Modifier
@@ -1150,7 +1168,7 @@ private fun DrawerProfileCard(
                 ) {
                     Text(
                         text = "$assistantName · $userName",
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelMedium,
                         color = PlateTextStrong,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

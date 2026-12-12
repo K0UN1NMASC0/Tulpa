@@ -278,14 +278,14 @@ fun ChatInput(
                             .fillMaxWidth()
                             .padding(horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Row(
                             modifier = Modifier
                                 .weight(1f)
                                 .horizontalScroll(rememberScrollState()),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             // 模型图标已移除：底栏只保留输入与功能按钮，模型切换在「助手设置」里
 
@@ -353,7 +353,7 @@ fun ChatInput(
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(30.dp)
+                                    .size(34.dp)
                                     .testTag("chat_send_button")
                                     .clip(CircleShape)
                                     .combinedClickable(
@@ -413,10 +413,11 @@ private fun ActionIconButton(
 ) {
     Surface(
         onClick = onClick,
-        modifier = Modifier.size(30.dp),
+        modifier = Modifier.size(34.dp),
         shape = CircleShape,
         tonalElevation = 0.dp,
-        color = Color.Transparent,
+        // 小圆底跟着主题走：浅色主题浅、深色主题深，不再是一块透明
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
     ) {
         Box(
             modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center
@@ -980,38 +981,28 @@ private fun FullScreenEditor(
     }
 }
 
-/** 模型切换（星芒图标 + 下拉列表） */
+/** 模型切换（星芒图标 + 原有的模型选择底部弹层） */
 @Composable
 private fun ModelStarButton(
     settings: Settings,
     onSelect: (Model) -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        ActionIconButton(onClick = { expanded = true }) {
-            Icon(
-                imageVector = TablerIcons.Sparkles,
-                contentDescription = "模型切换",
-                modifier = Modifier.size(20.dp),
-            )
-        }
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-        ) {
-            settings.providers.forEach { provider ->
-                provider.models.forEach { model ->
-                    DropdownMenuItem(
-                        text = { Text("${provider.name} · ${model.displayName}") },
-                        onClick = {
-                            onSelect(model)
-                            expanded = false
-                        },
-                    )
-                }
-            }
-        }
+    val state = rememberModelListState(
+        modelId = settings.getCurrentChatModel()?.id,
+        providers = settings.providers,
+        type = ModelType.CHAT,
+    )
+    ActionIconButton(onClick = { state.open() }) {
+        Icon(
+            imageVector = TablerIcons.Sparkles,
+            contentDescription = "模型切换",
+            modifier = Modifier.size(20.dp),
+        )
     }
+    ModelListSheet(
+        state = state,
+        onSelect = onSelect,
+    )
 }
 
 /** 联网搜索 + 思考深度（灯泡图标，一个入口） */
