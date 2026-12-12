@@ -816,39 +816,74 @@ private fun RenderAiTextSegment(
             }
         }
     } else if (showBubble) {
-        Surface(
-            modifier = Modifier.animateContentSize(),
-            shape = bubbleShape,
-            color = bubbleColor,
-            border = bubbleBorder,
-        ) {
-            Column(modifier = Modifier.padding(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Surface(
+                modifier = Modifier.animateContentSize(),
+                shape = bubbleShape,
+                color = bubbleColor,
+                border = bubbleBorder,
+            ) {
+                Column(modifier = Modifier.padding(8.dp)) {
+                    MarkdownBlock(
+                        content = (if (mixedStickerIds.isNotEmpty()) stripStickerTag(text) else text).replaceRegexes(
+                            assistant = assistant,
+                            scope = AssistantAffectScope.ASSISTANT,
+                            visual = true,
+                        ),
+                        style = textStyle,
+                        onClickCitation = handleClickCitation,
+                    )
+                    if (!translation.isNullOrBlank()) AiSegmentTranslation(translation, textStyle)
+                }
+            }
+            // 表情包单独一个气泡，不挤在文字气泡里
+            if (mixedStickerIds.isNotEmpty()) {
+                AiStickerBubble(mixedStickerIds, bubbleShape, bubbleColor, bubbleBorder, quickMessages)
+            }
+        }
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column {
                 MarkdownBlock(
                     content = (if (mixedStickerIds.isNotEmpty()) stripStickerTag(text) else text).replaceRegexes(
                         assistant = assistant,
                         scope = AssistantAffectScope.ASSISTANT,
                         visual = true,
                     ),
-                    style = textStyle,
                     onClickCitation = handleClickCitation,
+                    modifier = Modifier.animateContentSize()
                 )
-                AiSegmentStickerRow(mixedStickerIds, quickMessages)
                 if (!translation.isNullOrBlank()) AiSegmentTranslation(translation, textStyle)
             }
+            if (mixedStickerIds.isNotEmpty()) {
+                AiStickerBubble(mixedStickerIds, bubbleShape, bubbleColor, bubbleBorder, quickMessages)
+            }
         }
-    } else {
-        Column {
-            MarkdownBlock(
-                content = (if (mixedStickerIds.isNotEmpty()) stripStickerTag(text) else text).replaceRegexes(
-                    assistant = assistant,
-                    scope = AssistantAffectScope.ASSISTANT,
-                    visual = true,
-                ),
-                onClickCitation = handleClickCitation,
-                modifier = Modifier.animateContentSize()
-            )
-            AiSegmentStickerRow(mixedStickerIds, quickMessages)
-            if (!translation.isNullOrBlank()) AiSegmentTranslation(translation, textStyle)
+    }
+}
+
+/** 表情包独立气泡 */
+@Composable
+private fun AiStickerBubble(
+    stickerIds: List<String>,
+    bubbleShape: Shape,
+    bubbleColor: Color,
+    bubbleBorder: BorderStroke?,
+    quickMessages: List<QuickMessage>,
+) {
+    Surface(
+        modifier = Modifier.animateContentSize(),
+        shape = bubbleShape,
+        color = bubbleColor,
+        border = bubbleBorder,
+    ) {
+        Row(
+            modifier = Modifier.padding(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            stickerIds.forEach { sid ->
+                StickerAppendedImage(stickerId = sid, quickMessages = quickMessages)
+            }
         }
     }
 }
@@ -857,8 +892,9 @@ private fun RenderAiTextSegment(
 @Composable
 private fun AiSegmentTranslation(translation: String, textStyle: TextStyle) {
     HorizontalDivider(
-        modifier = Modifier.padding(vertical = 6.dp),
-        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+        modifier = Modifier.padding(vertical = 8.dp),
+        thickness = 1.dp,
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f),
     )
     MarkdownBlock(
         content = translation,
