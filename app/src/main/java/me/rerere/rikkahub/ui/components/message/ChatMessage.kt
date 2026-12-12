@@ -894,24 +894,13 @@ private fun AiSegmentTranslation(translation: String, textStyle: TextStyle) {
  */
 @Composable
 private fun AiTranslationDivider(modifier: Modifier = Modifier) {
-    val lineColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.20f)
-    val dotColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-    Canvas(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(18.dp)
-    ) {
-        val cy = size.height / 2f
-        val dotRadius = 1.8.dp.toPx()
-        val gap = 4.dp.toPx()
-        drawCircle(color = dotColor, radius = dotRadius, center = Offset(dotRadius, cy))
-        drawLine(
-            color = lineColor,
-            start = Offset(dotRadius * 2f + gap, cy),
-            end = Offset(size.width, cy),
-            strokeWidth = 1.dp.toPx(),
-        )
-    }
+            .padding(vertical = 6.dp)
+            .height(1.dp)
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f))
+    )
 }
 
 /** 单段气泡里附带的表情包（与改造前逐字一致的排版） */
