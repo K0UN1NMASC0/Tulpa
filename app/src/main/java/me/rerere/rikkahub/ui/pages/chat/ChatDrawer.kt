@@ -986,6 +986,7 @@ private fun AnniversaryRow(
         )
     }
 }
+@Composable
 /** 长期记忆：压缩生成的日记摘要，只交给模型，聊天页不显示气泡；点开可看 / 可改 / 可清空 */
 private fun MemoryRow(
     summary: String,
@@ -1025,8 +1026,6 @@ private fun MemoryRow(
             modifier = Modifier.size(12.dp),
             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
         )
-    }
-}
     }
 }
 
