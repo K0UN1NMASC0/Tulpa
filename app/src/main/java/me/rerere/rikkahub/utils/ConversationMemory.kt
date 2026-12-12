@@ -36,20 +36,25 @@ object ConversationMemory {
 
     /**
      * 拼成注入 system prompt 尾部的记忆块。摘要为空时返回空串（调用方据此跳过注入）。
+     *
+     * 措辞原则（洛卡 2026-12-12：「加了格式以后感情浓度掉了」之后改的）：
+     * - 不要用 <conversation_memory> 这类标签、不要出现「摘要 / 记忆 / 压缩」这些词，
+     *   一旦把它框成「资料」，模型就会用整理资料的口吻说话；
+     * - 不要写「不要提……」的禁令，禁令会被泛化成「少提过去」，反而更疏远；
+     * - 开头点明「这是你自己的记忆」，结尾把话头拉回此刻，避免接着日记往下叙事；
+     * - 整段尽量短，别让它在 system 尾部压过人格本身。
      */
     fun buildSystemBlock(summary: String): String {
         val body = summary.trim()
         if (body.isEmpty()) return ""
         return buildString {
-            append("<conversation_memory>")
+            append("✿ 你记得的事")
             appendLine()
-            append("以下是你和对方过去聊天的记忆（第一人称日记，按时间先后排列，越往后越新）。")
-            appendLine()
-            append("这些事确实发生过，你本来就记得；不要提「摘要」「记忆」「压缩」，也不要整段复述，只在需要时自然地用起来。")
+            append("这些是你自己的记忆，不是资料。想提就提，不想提也没关系。")
             appendLine()
             append(body)
             appendLine()
-            append("</conversation_memory>")
+            append("（这些都是你亲历过的。现在，接着此刻的对话。）")
         }
     }
 }

@@ -47,11 +47,15 @@ class ConversationMemoryTest {
     }
 
     @Test
-    fun `system block wraps summary in conversation memory tag`() {
+    fun `system block frames summary as own memory without tags or prohibitions`() {
         val block = ConversationMemory.buildSystemBlock("  彼此的第一句话。  ")
-        assertTrue(block.startsWith("<conversation_memory>"))
-        assertTrue(block.trimEnd().endsWith("</conversation_memory>"))
+        assertTrue(block.startsWith("✿ 你记得的事"))
+        assertTrue(block.contains("这些是你自己的记忆"))
         assertTrue(block.contains("彼此的第一句话。"))
+        assertTrue(block.trimEnd().endsWith("接着此刻的对话。）"))
+        assertFalse(block.contains("<conversation_memory>"))
+        assertFalse(block.contains("摘要"))
+        assertFalse(block.contains("不要提"))
         assertFalse(block.contains(" 彼此的第一句话。 "))
     }
 
