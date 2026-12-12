@@ -487,11 +487,26 @@ private fun MessagePartsBlock(
                                     // 翻译分离模式：原文与译文放在同一条气泡里（微信式），不做分条
                                     assistant?.enableTranslationSplit != true &&
                                     BubbleSplit.isEligible(messageCreatedAtMs, splitSetting.bubbleSplitSinceMs)
-                                val segments = remember(textClean, canSplit, splitSetting.bubbleSplitSeparator) {
-                                    if (canSplit) {
-                                        BubbleSplit.split(textClean, splitSetting.bubbleSplitSeparator)
-                                    } else {
-                                        listOf(textClean)
+                                val segments = remember(
+                                    textClean,
+                                    canSplit,
+                                    splitSetting.bubbleSplitEnabled,
+                                    splitSetting.bubbleSplitSeparator,
+                                    assistant?.enableTranslationSplit,
+                                ) {
+                                    when {
+                                        canSplit ->
+                                            BubbleSplit.split(textClean, splitSetting.bubbleSplitSeparator)
+
+                                        // 开关开着但这次不分（如翻译分离模式）：把分隔符从显示里去掉，
+                                        // 别让【分】原样留在气泡里
+                                        splitSetting.bubbleSplitEnabled &&
+                                            splitSetting.bubbleSplitSeparator.isNotBlank() ->
+                                            listOf(
+                                                textClean.replace(splitSetting.bubbleSplitSeparator, " ").trim()
+                                            )
+
+                                        else -> listOf(textClean)
                                     }
                                 }
 
