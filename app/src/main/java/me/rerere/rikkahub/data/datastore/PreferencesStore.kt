@@ -540,6 +540,8 @@ data class Settings(
     val mcpServers: List<McpServerConfig> = emptyList(),
     /** MCP 工具 schema 下发策略：默认 AUTO（工具多了才按需加载） */
     val toolLoadingPolicy: ToolLoadingPolicy = ToolLoadingPolicy.AUTO,
+    /** 相遇纪念日（ISO yyyy-MM-dd），空字符串表示未设置 */
+    val anniversaryDate: String = "",
     val webDavConfig: WebDavConfig = WebDavConfig(),
     val s3Config: S3Config = S3Config(),
     val ttsProviders: List<TTSProviderSetting> = DEFAULT_TTS_PROVIDERS,

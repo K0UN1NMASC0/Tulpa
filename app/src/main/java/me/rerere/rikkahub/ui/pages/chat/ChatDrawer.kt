@@ -84,6 +84,11 @@ import me.rerere.rikkahub.ui.components.ui.Tooltip
 import me.rerere.rikkahub.ui.components.ui.UIAvatar
 import me.rerere.rikkahub.ui.components.ui.UpdateCard
 import androidx.compose.ui.draw.clip
+import kotlinx.datetime.Clock
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.daysUntil
+import kotlinx.datetime.toLocalDateTime
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.context.Navigator
 import com.dokar.sonner.ToastType
@@ -310,8 +315,13 @@ fun ChatDrawerContent(
                 }
             )
 
+            AnniversaryRow(
+                anniversaryDate = settings.anniversaryDate,
+                onSet = { date -> vm.updateSettings(settings.copy(anniversaryDate = date)) },
+            )
+
             Row(
-                horizontalArrangement = Arrangement.SpaceAround,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -389,8 +399,6 @@ fun ChatDrawerContent(
                         navController.navigate(Screen.VoiceArchive)
                     },
                 )
-
-                Spacer(Modifier.width(8.dp))
 
                 DrawerAction(
                     icon = {
@@ -931,5 +939,83 @@ private fun AssistantItem(
                 }
             }
         }
+    }
+}
+
+/** 相遇纪念日：显示「相遇第 N 天」，点击可设置/修改 */
+@Composable
+private fun AnniversaryRow(
+    anniversaryDate: String,
+    onSet: (String) -> Unit,
+) {
+    var showDialog by remember { mutableStateOf(false) }
+    val days = remember(anniversaryDate) {
+        runCatching {
+            val start = LocalDate.parse(anniversaryDate)
+            val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+            start.daysUntil(today) + 1
+        }.getOrNull()
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .clickable { showDialog = true }
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = HugeIcons.InLove,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+            text = if (days != null && days > 0) "与你相遇第 $days 天" else "点此设置相遇纪念日",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+        )
+    }
+    if (showDialog) {
+        var input by remember { mutableStateOf(anniversaryDate) }
+        AlertDialog(
+            onDismissRequest = { showDialog = false },
+            title = { Text("相遇纪念日") },
+            text = {
+                Column {
+                    Text("填你们相遇的日期，格式 2026-12-12")
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = { input = it },
+                        singleLine = true,
+                        placeholder = { Text("YYYY-MM-DD") },
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val trimmed = input.trim()
+                        if (runCatching { LocalDate.parse(trimmed) }.isSuccess) {
+                            onSet(trimmed)
+                            showDialog = false
+                        }
+                    }
+                ) { Text("保存") }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            onSet("")
+                            showDialog = false
+                        }
+                    ) { Text("清除") }
+                    TextButton(onClick = { showDialog = false }) { Text("取消") }
+                }
+            },
+        )
     }
 }
