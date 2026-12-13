@@ -1,6 +1,8 @@
 package me.rerere.rikkahub.ui.components.message
 
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
@@ -159,9 +161,8 @@ fun ChatMessage(
     val jellyScale = remember { Animatable(1f) }
     LaunchedEffect(showActionsMenu) {
         if (showActionsMenu) {
-            jellyScale.animateTo(0.93f, tween(durationMillis = 80))
-            jellyScale.animateTo(1.04f, spring(dampingRatio = 0.22f, stiffness = Spring.StiffnessMediumLow))
-            jellyScale.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessLow))
+            jellyScale.animateTo(0.97f, tween(durationMillis = 70))
+            jellyScale.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium))
         }
     }
     val navController = LocalNavController.current
@@ -172,7 +173,7 @@ fun ChatMessage(
             .fillMaxWidth()
             .graphicsLayer {
                 scaleX = jellyScale.value
-                scaleY = 2f - jellyScale.value
+                scaleY = jellyScale.value
             }
             .pointerInput(message) {
                 detectTapGestures(onLongPress = { showActionsMenu = true })
@@ -219,6 +220,7 @@ fun ChatMessage(
                 onToolApproval = onToolApproval,
                 onToolAnswer = onToolAnswer,
                 onUserMessageClick = if (message.role == MessageRole.USER) onEdit else null,
+                onLongPressMessage = { showActionsMenu = true },
             )
 
 
@@ -324,7 +326,7 @@ fun ChatMessage(
     }
 }
 
-@OptIn(FlowPreview::class)
+@OptIn(FlowPreview::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun MessagePartsBlock(
     assistant: Assistant?,
@@ -339,6 +341,7 @@ private fun MessagePartsBlock(
     onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
     onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
     onUserMessageClick: (() -> Unit)? = null,
+    onLongPressMessage: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
@@ -462,11 +465,15 @@ private fun MessagePartsBlock(
                                 val mixedStickerIds = if (!isStickerMsg) extractAllStickerIds(part.text) else emptyList()
                                 if (isStickerMsg) {
                                     Surface(
-                                        modifier = Modifier.animateContentSize(),
+                                        modifier = Modifier
+                                            .animateContentSize()
+                                            .combinedClickable(
+                                                onClick = { onUserMessageClick?.invoke() },
+                                                onLongClick = { onLongPressMessage?.invoke() },
+                                            ),
                                         shape = userBubbleShape,
                                         color = userBubbleColor,
                                         border = bubbleBorder,
-                                        onClick = { onUserMessageClick?.invoke() },
                                     ) {
                                         Column(modifier = Modifier.padding(8.dp)) {
                                             StickerInlineContent(
@@ -477,11 +484,15 @@ private fun MessagePartsBlock(
                                     }
                                 } else {
                                     Surface(
-                                        modifier = Modifier.animateContentSize(),
+                                        modifier = Modifier
+                                            .animateContentSize()
+                                            .combinedClickable(
+                                                onClick = { onUserMessageClick?.invoke() },
+                                                onLongClick = { onLongPressMessage?.invoke() },
+                                            ),
                                         shape = userBubbleShape,
                                         color = userBubbleColor,
                                         border = bubbleBorder,
-                                        onClick = { onUserMessageClick?.invoke() },
                                     ) {
                                         Column(modifier = Modifier.padding(8.dp)) {
                                             MarkdownBlock(
@@ -847,9 +858,12 @@ private fun RenderAiTextSegment(
                 StickerInlineContent(
                     text = text,
                     quickMessages = quickMessages,
+                    imageSize = 120.dp,
                 )
-                if (!translation.isNullOrBlank()) AiSegmentTranslation(translation, textStyle)
             }
+        }
+        if (!translation.isNullOrBlank()) {
+            AiTranslationBubble(translation, bubbleShape, bubbleColor, bubbleBorder, textStyle)
         }
     } else if (showBubble) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -869,8 +883,10 @@ private fun RenderAiTextSegment(
                         style = textStyle,
                         onClickCitation = handleClickCitation,
                     )
-                    if (!translation.isNullOrBlank()) AiSegmentTranslation(translation, textStyle)
                 }
+            }
+            if (!translation.isNullOrBlank()) {
+                AiTranslationBubble(translation, bubbleShape, bubbleColor, bubbleBorder, textStyle)
             }
             // 表情包单独一个气泡，不挤在文字气泡里
             if (mixedStickerIds.isNotEmpty()) {
@@ -920,6 +936,34 @@ private fun AiStickerBubble(
             stickerIds.forEach { sid ->
                 StickerAppendedImage(stickerId = sid, quickMessages = quickMessages)
             }
+        }
+    }
+}
+
+/** 译文自成一条气泡（跟原文分开，可单独长按） */
+@Composable
+private fun AiTranslationBubble(
+    translation: String,
+    shape: Shape,
+    color: Color,
+    border: BorderStroke?,
+    textStyle: TextStyle,
+) {
+    Surface(
+        modifier = Modifier.animateContentSize(),
+        shape = shape,
+        color = color,
+        border = border,
+    ) {
+        Column(modifier = Modifier.padding(8.dp)) {
+            MarkdownBlock(
+                content = translation,
+                style = textStyle.copy(
+                    fontSize = textStyle.fontSize * 0.9f,
+                    color = textStyle.color.copy(alpha = 0.85f),
+                ),
+                onClickCitation = {},
+            )
         }
     }
 }
@@ -1051,6 +1095,7 @@ fun StickerInlineContent(
     text: String,
     quickMessages: List<QuickMessage>,
     modifier: Modifier = Modifier,
+    imageSize: androidx.compose.ui.unit.Dp = 150.dp,
 ): Boolean {
     if (!isPureStickerMessage(text)) return false
     val stickerIds = extractAllStickerIds(text)
@@ -1070,7 +1115,7 @@ fun StickerInlineContent(
                 model = finalModel,
                 contentDescription = stickerId,
                 modifier = modifier
-                    .size(if (stickerIds.size == 1) 150.dp else 120.dp)
+                    .size(if (stickerIds.size == 1) imageSize else imageSize * 0.8f)
                     .clip(RoundedCornerShape(12.dp)),
                 contentScale = ContentScale.Fit,
                 onError = {
