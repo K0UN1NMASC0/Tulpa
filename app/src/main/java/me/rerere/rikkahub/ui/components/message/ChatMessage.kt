@@ -188,23 +188,13 @@ fun ChatMessage(
                     .toInstant(TimeZone.currentSystemDefault())
                     .toEpochMilliseconds(),
                 // 翻译分离模式：译文跟随气泡一起渲染（微信语音转文字那种「原文+译文」排版）
-                translationText = if (assistant?.enableTranslationSplit == true) message.translation else null,
+                translationText = message.translation,
                 onToolApproval = onToolApproval,
                 onToolAnswer = onToolAnswer,
                 onUserMessageClick = if (message.role == MessageRole.USER) onEdit else null,
             )
 
 
-            message.translation?.let { translation ->
-                if (assistant?.enableTranslationSplit == true) {
-                    // 译文已经随气泡一起渲染（AiSegmentTranslation），这里不再重复
-                } else {
-                    CollapsibleTranslationText(
-                        content = translation,
-                        onClickCitation = {}
-                    )
-                }
-            }
         }
 
         val showActions = if (lastMessage) {

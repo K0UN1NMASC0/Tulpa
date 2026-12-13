@@ -228,6 +228,9 @@ fun ChatDrawerContent(
                     )
                 },
                 todayCount = todayAiCount,
+                anniversaryDate = settings.anniversaryDate,
+                onAnniversarySet = { date -> vm.updateSettings(settings.copy(anniversaryDate = date)) },
+                showUserAvatarEditBadge = false,
             )
 
             DrawerActions(navController = navController)
@@ -277,16 +280,6 @@ fun ChatDrawerContent(
                     conversationToMoveFolder = it
                     showMoveToFolderSheet = true
                 }
-            )
-
-            AnniversaryRow(
-                anniversaryDate = settings.anniversaryDate,
-                onSet = { date -> vm.updateSettings(settings.copy(anniversaryDate = date)) },
-            )
-
-            MemoryRow(
-                summary = current.memorySummary,
-                onOpen = { navController.navigate(Screen.LongTermMemory(current.id.toString())) },
             )
 
             Row(
@@ -1050,6 +1043,9 @@ private fun DrawerProfileCard(
     onEditNickname: () -> Unit,
     onEditAssistant: () -> Unit,
     todayCount: Int,
+    anniversaryDate: String,
+    onAnniversarySet: (String) -> Unit,
+    showUserAvatarEditBadge: Boolean = true,
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxWidth().offset(y = (-6).dp)) {
         val plateWidth = maxWidth * 0.70f
@@ -1071,7 +1067,7 @@ private fun DrawerProfileCard(
             Row(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .offset(y = plateHeight * 0.03f),
+                    .offset(y = plateHeight * 0.09f),
                 horizontalArrangement = Arrangement.spacedBy(0.dp),
             ) {
                 UIAvatar(
@@ -1084,6 +1080,7 @@ private fun DrawerProfileCard(
                     name = userName,
                     value = userAvatar,
                     onUpdate = onUpdateUserAvatar,
+                    showEditIndicator = showUserAvatarEditBadge,
                     modifier = Modifier.size(avatarSize),
                 )
             }
@@ -1116,6 +1113,10 @@ private fun DrawerProfileCard(
                     text = if (todayCount > 0) "今天聊了 $todayCount 句" else "今天还没说话",
                     style = MaterialTheme.typography.labelSmall,
                     color = PlateTextWeak,
+                )
+                AnniversaryRow(
+                    anniversaryDate = anniversaryDate,
+                    onSet = onAnniversarySet,
                 )
             }
         }

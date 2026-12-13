@@ -97,7 +97,8 @@ fun UIAvatar(
     modifier: Modifier = Modifier,
     loading: Boolean = false,
     onUpdate: ((Avatar) -> Unit)? = null,
-    onClick: (() -> Unit)? = null
+    onClick: (() -> Unit)? = null,
+    showEditIndicator: Boolean = true,
 ) {
     val filesManager: FilesManager = koinInject()
     val context = LocalContext.current
@@ -194,7 +195,7 @@ fun UIAvatar(
         }
 
         // Show edit icon when editable
-        if (onUpdate != null) {
+        if (onUpdate != null && showEditIndicator) {
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
