@@ -10,17 +10,18 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.runtime.collectAsState
-import me.rerere.ai.provider.ModelType
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.rikkahub.data.datastore.SettingsStore
-import me.rerere.rikkahub.ui.components.ai.ModelSelector
 import org.koin.compose.koinInject
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -31,6 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.work.OneTimeWorkRequestBuilder
@@ -89,29 +91,48 @@ private fun ProactiveSettingsScreen() {
     var maxTokens by remember { mutableStateOf(prefs.getInt("proactive_max_tokens", 800).toString()) }
     var customPrompt by remember { mutableStateOf(prefs.getString("proactive_custom_prompt", "") ?: "") }
 
-    // ===== 模型选择：直接用 App 里已配置的 provider / 模型（像聊天底栏那样点）=====
+    // ===== 模型：选一个运营商 + 该运营商下多个模型（按顺序依次尝试）=====
     val settingsStore: SettingsStore = koinInject()
     val appSettings by settingsStore.settingsFlow.collectAsState()
     var showManual by remember { mutableStateOf(false) }
-    val allModels = remember(appSettings) { appSettings.providers.flatMap { it.models } }
-    val currentModel = remember(allModels, modelId) {
-        val ids = modelId.split(",", "|").map { it.trim() }.filter { it.isNotBlank() }
-        ids.firstNotNullOfOrNull { id -> allModels.firstOrNull { it.modelId == id } }
+    var showModelPicker by remember { mutableStateOf(false) }
+    var pickedProviderId by remember {
+        mutableStateOf(prefs.getString("proactive_provider_id", "") ?: "")
     }
-    val currentProvider = remember(currentModel, appSettings) {
-        currentModel?.let { m -> appSettings.providers.firstOrNull { p -> p.models.any { it.id == m.id } } }
+    var pickedModels by remember {
+        mutableStateOf(
+            (prefs.getString("proactive_model_id", "") ?: "")
+                .split(",", "，", ";", "；")
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+        )
     }
-    // 选中后写回 prefs（Worker 只认这三个 key，无需改动）
-    fun applyModel(model: me.rerere.ai.provider.Model) {
-        val provider = appSettings.providers.firstOrNull { p -> p.models.any { it.id == model.id } }
-        modelId = model.modelId
+    val allProviders = remember(appSettings) { appSettings.providers.filter { it.models.isNotEmpty() } }
+    val pickedProvider = remember(allProviders, pickedProviderId) {
+        allProviders.firstOrNull { it.id.toString() == pickedProviderId }
+    }
+    val pickedSummary = remember(pickedProvider, pickedModels) {
+        when {
+            pickedProvider == null && pickedModels.isEmpty() -> "还没选模型"
+            else -> buildString {
+                pickedProvider?.let { append(it.name).append("：") }
+                if (pickedModels.isEmpty()) append("未选模型")
+                else append(pickedModels.joinToString(" → "))
+            }
+        }
+    }
+
+    fun applyModelPick(provider: ProviderSetting?, models: List<String>) {
+        pickedProviderId = provider?.id?.toString() ?: ""
+        pickedModels = models
+        modelId = models.joinToString(",")
         if (provider is ProviderSetting.OpenAI) {
             baseUrl = provider.baseUrl
             apiKey = provider.apiKey
         }
         prefs.edit()
-            .putString("proactive_model_id", model.modelId)
-            .putString("proactive_provider_id", provider?.id?.toString() ?: "")
+            .putString("proactive_provider_id", pickedProviderId)
+            .putString("proactive_model_id", modelId)
             .putString("proactive_base_url", baseUrl)
             .putString("proactive_api_key", apiKey)
             .apply()
@@ -263,7 +284,7 @@ private fun ProactiveSettingsScreen() {
                             color = TulpaPinkDark
                         )
 
-                        // ===== 模型：从已配置的 provider 里挑 =====
+                        // ===== 模型：选一个运营商 + 该运营商下的多个模型（依次尝试）=====
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
@@ -280,28 +301,39 @@ private fun ProactiveSettingsScreen() {
                                     fontWeight = FontWeight.SemiBold,
                                     color = TulpaPinkDark
                                 )
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    ModelSelector(
-                                        modelId = currentModel?.id,
-                                        providers = appSettings.providers,
-                                        type = ModelType.CHAT,
-                                        onSelect = { model -> applyModel(model) }
-                                    )
-                                }
                                 Text(
-                                    when {
-                                        currentModel != null && currentProvider != null ->
-                                            currentProvider.name + " / " + currentModel.displayName.ifBlank { currentModel.modelId }
-                                        modelId.isNotBlank() -> modelId
-                                        else -> "还没选模型"
-                                    },
+                                    pickedSummary,
                                     fontSize = 12.sp,
                                     color = Color(0xFF8C7A80),
-                                    maxLines = 2
+                                    maxLines = 4
                                 )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { showModelPicker = true },
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = TulpaPinkButton)
+                                    ) {
+                                        Text("选择模型", fontSize = 13.sp)
+                                    }
+                                    if (pickedProvider != null || pickedModels.isNotEmpty()) {
+                                        TextButton(
+                                            onClick = {
+                                                pickedProviderId = ""
+                                                pickedModels = emptyList()
+                                                prefs.edit()
+                                                    .putString("proactive_provider_id", "")
+                                                    .putString("proactive_model_id", "")
+                                                    .apply()
+                                            },
+                                            contentPadding = PaddingValues(0.dp)
+                                        ) {
+                                            Text("清空", fontSize = 12.sp, color = TulpaPinkButton)
+                                        }
+                                    }
+                                }
                                 TextButton(
                                     onClick = { showManual = !showManual },
                                     contentPadding = PaddingValues(0.dp)
@@ -318,53 +350,53 @@ private fun ProactiveSettingsScreen() {
                                     exit = shrinkVertically()
                                 ) {
                                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                OutlinedTextField(
-                                    value = baseUrl,
-                                    onValueChange = { baseUrl = it },
-                                    label = { Text("Base URL（可多行/逗号分隔，从上到下自动切换）") },
-                                    placeholder = { Text("局域网: http://192.168.x.x:3000/v1\n公网: https://xxx.net/v1") },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    singleLine = false,
-                                    minLines = 2,
-                                    maxLines = 4,
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = TulpaPinkButton,
-                                        unfocusedBorderColor = TulpaPinkAccent,
-                                        cursorColor = TulpaPinkButton
-                                    )
-                                )
+                                        OutlinedTextField(
+                                            value = baseUrl,
+                                            onValueChange = { baseUrl = it },
+                                            label = { Text("Base URL（可多行/逗号分隔，从上到下自动切换）") },
+                                            placeholder = { Text("局域网: http://192.168.x.x:3000/v1\n公网: https://xxx.net/v1") },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            singleLine = false,
+                                            minLines = 2,
+                                            maxLines = 4,
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedBorderColor = TulpaPinkButton,
+                                                unfocusedBorderColor = TulpaPinkAccent,
+                                                cursorColor = TulpaPinkButton
+                                            )
+                                        )
 
-                                OutlinedTextField(
-                                    value = apiKey,
-                                    onValueChange = { apiKey = it },
-                                    label = { Text("API Key") },
-                                    placeholder = { Text("sk-...") },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    singleLine = true,
-                                    visualTransformation = PasswordVisualTransformation(),
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = TulpaPinkButton,
-                                        unfocusedBorderColor = TulpaPinkAccent,
-                                        cursorColor = TulpaPinkButton
-                                    )
-                                )
+                                        OutlinedTextField(
+                                            value = apiKey,
+                                            onValueChange = { apiKey = it },
+                                            label = { Text("API Key") },
+                                            placeholder = { Text("sk-...") },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            singleLine = true,
+                                            visualTransformation = PasswordVisualTransformation(),
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedBorderColor = TulpaPinkButton,
+                                                unfocusedBorderColor = TulpaPinkAccent,
+                                                cursorColor = TulpaPinkButton
+                                            )
+                                        )
 
-                                OutlinedTextField(
-                                    value = modelId,
-                                    onValueChange = { modelId = it },
-                                    label = { Text("Model\uFF08\u53EF\u9017\u53F7\u5206\u9694\u591A\u4E2A\uFF0C\u4F9D\u6B21\u81EA\u52A8\u5207\u6362\uFF09") },
-                                    placeholder = { Text("claude-sonnet-4-20250514, gpt-4o") },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = TulpaPinkButton,
-                                        unfocusedBorderColor = TulpaPinkAccent,
-                                        cursorColor = TulpaPinkButton
-                                    )
-                                )
+                                        OutlinedTextField(
+                                            value = modelId,
+                                            onValueChange = { modelId = it },
+                                            label = { Text("Model（可逗号分隔多个，依次自动切换）") },
+                                            placeholder = { Text("claude-sonnet-4-20250514, gpt-4o") },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedBorderColor = TulpaPinkButton,
+                                                unfocusedBorderColor = TulpaPinkAccent,
+                                                cursorColor = TulpaPinkButton
+                                            )
+                                        )
                                     }
                                 }
                             }
@@ -647,4 +679,112 @@ private fun ProactiveSettingsScreen() {
             Spacer(modifier = Modifier.height(16.dp))
         }
     }
+
+    if (showModelPicker) {
+        ProactiveModelPickDialog(
+            providers = allProviders,
+            initialProviderId = pickedProviderId,
+            initialModels = pickedModels,
+            onDismiss = { showModelPicker = false },
+            onPick = { provider, models ->
+                applyModelPick(provider, models)
+                showModelPicker = false
+            }
+        )
+    }
+
+}
+
+@Composable
+private fun ProactiveModelPickDialog(
+    providers: List<ProviderSetting>,
+    initialProviderId: String,
+    initialModels: List<String>,
+    onDismiss: () -> Unit,
+    onPick: (ProviderSetting?, List<String>) -> Unit,
+) {
+    var providerId by remember { mutableStateOf(initialProviderId) }
+    var picked by remember { mutableStateOf(initialModels) }
+    var expanded by remember { mutableStateOf(false) }
+
+    val current = providers.firstOrNull { it.id.toString() == providerId } ?: providers.firstOrNull()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("选择模型") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box {
+                    OutlinedButton(
+                        onClick = { expanded = true },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = TulpaPinkButton)
+                    ) {
+                        Text(current?.name ?: "选一个运营商", fontSize = 13.sp)
+                    }
+                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        providers.forEach { p ->
+                            DropdownMenuItem(
+                                text = { Text("${p.name}（${p.models.size} 个模型）") },
+                                onClick = {
+                                    providerId = p.id.toString()
+                                    picked = emptyList()
+                                    expanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+                Text(
+                    "按勾选顺序依次尝试：第一个没发出来就用第二个",
+                    fontSize = 11.sp,
+                    color = Color(0xFF8C7A80)
+                )
+                LazyColumn(modifier = Modifier.heightIn(max = 300.dp)) {
+                    items(current?.models.orEmpty(), key = { it.id.toString() }) { model ->
+                        val order = picked.indexOf(model.modelId)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    picked = if (order >= 0) {
+                                        picked.filterNot { it == model.modelId }
+                                    } else {
+                                        picked + model.modelId
+                                    }
+                                }
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(checked = order >= 0, onCheckedChange = null)
+                            Text(
+                                text = if (order >= 0) "${order + 1}. ${model.displayName.ifBlank { model.modelId }}"
+                                else model.displayName.ifBlank { model.modelId },
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+                if (picked.isNotEmpty()) {
+                    Text(
+                        "顺序：" + picked.joinToString(" → "),
+                        fontSize = 11.sp,
+                        color = TulpaPinkDark
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onPick(current, picked) }) {
+                Text("保存")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("取消")
+            }
+        }
+    )
 }

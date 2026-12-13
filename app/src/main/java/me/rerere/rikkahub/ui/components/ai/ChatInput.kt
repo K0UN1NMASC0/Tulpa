@@ -715,7 +715,9 @@ private fun QuickMessageButton(
                 val content = quickMessage.content
                 val info = extractStickerInfo(content)
                 val cleanContent = if (info != null && info.customUrl != null) {
-                    content.replace("(表情包:${info.id}|${info.customUrl})", "【表情包:${info.id}】")
+                    content
+                        .replace("(表情包:${info.id}|${info.customUrl})", "【表情包:${info.id}】")
+                        .replace("【表情包:${info.id}|${info.customUrl}】", "【表情包:${info.id}】")
                 } else {
                     content
                 }
