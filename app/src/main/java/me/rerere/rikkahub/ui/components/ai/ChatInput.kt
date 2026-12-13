@@ -710,17 +710,11 @@ private fun QuickMessageButton(
         StickerPanel(
             quickMessages = quickMessages,
             onSelect = { quickMessage ->
-                // Strip custom URL from sticker content before sending to AI
-                // (表情包:ID|URL) → 【表情包:ID】
+                // 不管库里存的是什么形态（半角括号 / 带 URL / 全角括号），
+                // 发出去一律统一成 AI 侧同款：【表情包:ID】
                 val content = quickMessage.content
                 val info = extractStickerInfo(content)
-                val cleanContent = if (info != null && info.customUrl != null) {
-                    content
-                        .replace("(表情包:${info.id}|${info.customUrl})", "【表情包:${info.id}】")
-                        .replace("【表情包:${info.id}|${info.customUrl}】", "【表情包:${info.id}】")
-                } else {
-                    content
-                }
+                val cleanContent = if (info != null) "【表情包:${info.id}】" else content
                 state.appendText(cleanContent)
                 showPanel = false
             },
@@ -870,6 +864,7 @@ private fun StickerPanel(
 }
 
 private val stickerPattern = Regex("""【\s*表情包[:：]\s*(.+?)\s*】""")
+private val LEGACY_STICKER_PATTERN = Regex("""[(（]\s*表情包[:：]\s*(.+?)\s*[)）]""")
 private val sendEmojiPattern = Regex("""\[\[\s*SEND_EMOJI\s*[:：]\s*(.+?)\s*\]\]""")
 
 private fun normalizeEmojiTags(text: String): String =
@@ -887,7 +882,10 @@ private data class StickerInfo(
 )
 
 private fun extractStickerInfo(content: String): StickerInfo? {
-    val raw = stickerPattern.find(normalizeEmojiTags(content))?.groupValues?.get(1) ?: return null
+    val normalized = normalizeEmojiTags(content)
+    val raw = stickerPattern.find(normalized)?.groupValues?.get(1)
+        ?: LEGACY_STICKER_PATTERN.find(normalized)?.groupValues?.get(1)
+        ?: return null
     val pipeIndex = raw.indexOf('|')
     return if (pipeIndex > 0 && raw.substring(pipeIndex + 1).startsWith("http")) {
         StickerInfo(

@@ -4,6 +4,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -21,7 +25,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -49,6 +52,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -71,6 +75,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
+import kotlinx.datetime.toJavaLocalDateTime
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -94,6 +99,7 @@ import me.rerere.rikkahub.ui.components.richtext.MarkdownBlock
 import me.rerere.rikkahub.ui.components.richtext.ZoomableAsyncImage
 import me.rerere.rikkahub.ui.components.richtext.buildMarkdownPreviewHtml
 import me.rerere.rikkahub.ui.components.webview.WebViewContentCache
+import me.rerere.rikkahub.utils.toMessageTimeString
 import me.rerere.rikkahub.ui.components.ui.ChainOfThought
 import me.rerere.rikkahub.ui.components.ui.Favicon
 import me.rerere.rikkahub.ui.context.LocalNavController
@@ -149,12 +155,25 @@ fun ChatMessage(
     var showActionsSheet by remember { mutableStateOf(false) }
     var showSelectCopySheet by remember { mutableStateOf(false) }
     var showActionsMenu by remember { mutableStateOf(false) }
+    // 长按气泡的果冻回弹：先压扁，再弹回并略微过冲
+    val jellyScale = remember { Animatable(1f) }
+    LaunchedEffect(showActionsMenu) {
+        if (showActionsMenu) {
+            jellyScale.animateTo(0.93f, tween(durationMillis = 80))
+            jellyScale.animateTo(1.04f, spring(dampingRatio = 0.22f, stiffness = Spring.StiffnessMediumLow))
+            jellyScale.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessLow))
+        }
+    }
     val navController = LocalNavController.current
     val context = LocalContext.current
     val colorScheme = MaterialTheme.colorScheme
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = jellyScale.value
+                scaleY = 2f - jellyScale.value
+            }
             .pointerInput(message) {
                 detectTapGestures(onLongPress = { showActionsMenu = true })
             },
@@ -205,6 +224,24 @@ fun ChatMessage(
 
         }
 
+        // 时间：贴在最底下那条气泡的右下角外侧，跟气泡底部平齐
+        if (settings.displaySetting.showDateTimeInMessage) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(end = 6.dp, start = 6.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                Text(
+                    text = message.createdAt.toJavaLocalDateTime().toMessageTimeString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                    maxLines = 1,
+                )
+            }
+        }
+
         val showActions = if (lastMessage) {
             !loading
         } else {
@@ -214,13 +251,15 @@ fun ChatMessage(
         DropdownMenu(
             expanded = showActions && showActionsMenu,
             onDismissRequest = { showActionsMenu = false },
+            shape = RoundedCornerShape(20.dp),
         ) {
-            Column(modifier = Modifier.padding(horizontal = 4.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)) {
                 ChatMessageActionButtons(
                     message = message,
                     onRegenerate = onRegenerate,
                     node = node,
                     onUpdate = onUpdate,
+                    onEdit = onEdit,
                     onOpenActionSheet = {
                         showActionsMenu = false
                         showActionsSheet = true
@@ -557,17 +596,9 @@ private fun MessagePartsBlock(
                             }
                         }
 
-                        // 流式生成期间不启用 SelectionContainer：Markdown 在不断重渲染，
-                        // 内部可选择的 Text 会频繁注册/注销，与 Compose 选择工具栏在绘制阶段
-                        // 对 selectable 列表的排序产生并发修改，导致 ConcurrentModificationException。
-                        // 生成结束后内容稳定，再启用文本选择。
-                        if (loading) {
-                            textContent()
-                        } else {
-                            SelectionContainer {
-                                textContent()
-                            }
-                        }
+                        // 长按不再选中文本（长按=直接弹操作栏），复制走操作栏的「复制」；
+                        // 也因此不需要 SelectionContainer（它还会和长按手势抢事件）。
+                        textContent()
                     }
 
                     is UIMessagePart.Video -> {
