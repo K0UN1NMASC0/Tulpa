@@ -738,6 +738,7 @@ private fun StickerPanel(
     onSelect: (QuickMessage) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val navController = me.rerere.rikkahub.ui.context.LocalNavController.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -774,6 +775,35 @@ private fun StickerPanel(
                 .fillMaxWidth()
                 .height(280.dp)
         ) {
+            item {
+                Surface(
+                    onClick = {
+                        onDismiss()
+                        navController.navigate(me.rerere.rikkahub.Screen.QuickMessages)
+                    },
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = HugeIcons.Settings02,
+                            contentDescription = null,
+                            modifier = Modifier.size(24.dp),
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                        Text(
+                            text = "管理",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
+                }
+            }
             items(quickMessages.size) { index ->
                 val qm = quickMessages[index]
                 val stickerInfo = extractStickerInfo(qm.content)
