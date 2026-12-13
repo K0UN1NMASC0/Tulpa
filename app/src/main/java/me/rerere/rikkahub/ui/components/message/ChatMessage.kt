@@ -482,6 +482,8 @@ private fun MessagePartsBlock(
                                 val canSplit = splitSetting.bubbleSplitEnabled &&
                                     // 翻译分离模式：原文与译文放在同一条气泡里（微信式），不做分条
                                     assistant?.enableTranslationSplit != true &&
+                                    // 已提取出译文的消息也不分条，否则译文会被每个分条重复渲染一遍
+                                    translationText.isNullOrBlank() &&
                                     BubbleSplit.isEligible(messageCreatedAtMs, splitSetting.bubbleSplitSinceMs)
                                 val segments = remember(
                                     textClean,

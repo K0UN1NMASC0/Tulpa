@@ -114,6 +114,12 @@ fun AssistantExtensionsPage(id: String) {
                                         else assistant.quickMessageIds - quickMessageId
                                         vm.update(assistant.copy(quickMessageIds = newIds))
                                     },
+                                    onToggleAll = { checked ->
+                                        val newIds =
+                                            if (checked) settings.quickMessages.map { it.id }.toSet()
+                                            else emptySet()
+                                        vm.update(assistant.copy(quickMessageIds = newIds))
+                                    },
                                 )
                                 TextButton(
                                     onClick = { navController.navigate(Screen.QuickMessages) },

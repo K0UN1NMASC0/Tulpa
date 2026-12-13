@@ -40,6 +40,37 @@ object TranslationSplitTransformer : OutputMessageTransformer {
         }
     }
 
+    // 日文原文行 + 中文译文行（无括号）的情形
+    private val KANA_REGEX = Regex("""[\u3040-\u30ff]""")
+
+    private fun splitPlainLineTranslation(message: UIMessage, fullText: String): UIMessage {
+        val lines = fullText.split("\n")
+        if (lines.size < 2) return message
+        val keep = lines.toMutableList()
+        val moved = mutableListOf<String>()
+        while (keep.size >= 2) {
+            val last = keep.last().trim()
+            val prev = keep[keep.size - 2].trim()
+            val lastIsChineseOnly = last.isNotEmpty() && CHINESE_CHAR_REGEX.containsMatchIn(last) &&
+                !KANA_REGEX.containsMatchIn(last)
+            val prevIsJapanese = prev.isNotEmpty() && KANA_REGEX.containsMatchIn(prev)
+            if (lastIsChineseOnly && prevIsJapanese) {
+                moved.add(0, keep.removeAt(keep.size - 1).trim())
+            } else {
+                break
+            }
+        }
+        if (moved.isEmpty()) return message
+
+        val cleaned = keep.joinToString("\n").trim()
+        if (cleaned.isBlank()) return message
+
+        val translationText = moved.joinToString("\n")
+        val newParts = message.parts.filterNot { it is UIMessagePart.Text }.toMutableList()
+        newParts.add(0, UIMessagePart.Text(cleaned))
+        return message.copy(parts = newParts, translation = translationText)
+    }
+
     private fun splitTranslation(message: UIMessage): UIMessage {
         val textParts = message.parts.filterIsInstance<UIMessagePart.Text>()
         if (textParts.isEmpty()) return message
@@ -48,7 +79,9 @@ object TranslationSplitTransformer : OutputMessageTransformer {
 
         // 找出所有「翻译」行
         val matches = TRANSLATION_LINE_REGEX.findAll(fullText).toList()
-        if (matches.isEmpty()) return message
+
+        // 没有「」也试一下：末尾连续的纯中文行，且它上一行是含假名的日文
+        if (matches.isEmpty()) return splitPlainLineTranslation(message, fullText)
 
         // 过滤出确实包含中文的「」内容作为翻译
         val translationMatches = matches.filter { match ->
@@ -56,7 +89,7 @@ object TranslationSplitTransformer : OutputMessageTransformer {
             CHINESE_CHAR_REGEX.containsMatchIn(content)
         }
 
-        if (translationMatches.isEmpty()) return message
+        if (translationMatches.isEmpty()) return splitPlainLineTranslation(message, fullText)
 
         // 提取翻译内容（不带「」）
         val translationText = translationMatches.joinToString("\n") { it.groupValues[1] }

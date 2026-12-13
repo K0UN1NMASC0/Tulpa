@@ -793,16 +793,23 @@ private fun StickerPanel(
                         verticalArrangement = Arrangement.Center,
                         modifier = Modifier.padding(6.dp),
                     ) {
-                        Icon(
-                            imageVector = HugeIcons.Settings02,
-                            contentDescription = null,
-                            modifier = Modifier.size(24.dp),
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
+                        // 跟表情包预览同一个尺寸：48dp 图标区 + 一行小字
+                        Box(
+                            modifier = Modifier.size(48.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = HugeIcons.Settings02,
+                                contentDescription = null,
+                                modifier = Modifier.size(28.dp),
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
                         Text(
                             text = "管理",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(top = 4.dp),
                         )
                     }
                 }
