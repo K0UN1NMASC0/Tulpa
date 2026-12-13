@@ -378,7 +378,7 @@ private fun EditQuickMessageDialog(
                     maxLines = 4,
                 )
                 Text(
-                    "只填 ID 或图片链接就行，保存时会自动套上【表情包:…】",
+                    "名字会直接进 AI 的表情包目录（比如「开心」），内容只填 ID 或图片链接，保存时自动套上【表情包:…】",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
