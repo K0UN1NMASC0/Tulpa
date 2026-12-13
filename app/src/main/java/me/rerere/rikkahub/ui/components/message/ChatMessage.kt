@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
@@ -210,14 +211,11 @@ fun ChatMessage(
             message.parts.isEmptyUIMessage().not()
         }
 
-        AnimatedVisibility(
-            visible = showActions && showActionsMenu,
-            enter = slideInVertically { it / 2 } + fadeIn(),
-            exit = slideOutVertically { it / 2 } + fadeOut()
+        DropdownMenu(
+            expanded = showActions && showActionsMenu,
+            onDismissRequest = { showActionsMenu = false },
         ) {
-            Column(
-                modifier = Modifier.animateContentSize()
-            ) {
+            Box(modifier = Modifier.padding(horizontal = 4.dp)) {
                 ChatMessageActionButtons(
                     message = message,
                     onRegenerate = onRegenerate,
