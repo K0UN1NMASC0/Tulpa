@@ -931,7 +931,7 @@ private fun AiSegmentStickerRow(
 
 // ==================== Inline Sticker Rendering ====================
 
-private val stickerPattern = Regex("""\(表情包:(.+?)\)""")
+private val stickerPattern = Regex("""[（(【]\s*表情包[:：]\s*(.+?)\s*[）)】]""")
 private val timeReminderPattern = Regex("""<time_reminder>[\s\S]*?</time_reminder>\n?""")
 
 /**
@@ -982,7 +982,7 @@ private fun stripTimeReminder(text: String): String {
  */
 private fun resolveStickerImageModel(stickerId: String, quickMessages: List<QuickMessage>): Any? {
     val localMatch = quickMessages.firstOrNull { qm ->
-        qm.localImagePath != null && qm.content.contains("(表情包:$stickerId)")
+        qm.localImagePath != null && stickerPattern.containsMatchIn(qm.content) && qm.content.contains(stickerId)
     }
     if (localMatch?.localImagePath != null) {
         return java.io.File(localMatch.localImagePath)

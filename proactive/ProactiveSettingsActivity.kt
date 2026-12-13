@@ -15,6 +15,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.runtime.collectAsState
+import me.rerere.ai.provider.ModelType
+import me.rerere.ai.provider.ProviderSetting
+import me.rerere.rikkahub.data.datastore.SettingsStore
+import me.rerere.rikkahub.ui.components.ai.ModelSelector
+import org.koin.compose.koinInject
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,6 +88,34 @@ private fun ProactiveSettingsScreen() {
     var fingertipsUrl by remember { mutableStateOf(prefs.getString("fingertips_url", "") ?: "") }
     var maxTokens by remember { mutableStateOf(prefs.getInt("proactive_max_tokens", 800).toString()) }
     var customPrompt by remember { mutableStateOf(prefs.getString("proactive_custom_prompt", "") ?: "") }
+
+    // ===== 模型选择：直接用 App 里已配置的 provider / 模型（像聊天底栏那样点）=====
+    val settingsStore: SettingsStore = koinInject()
+    val appSettings by settingsStore.settingsFlow.collectAsState()
+    var showManual by remember { mutableStateOf(false) }
+    val allModels = remember(appSettings) { appSettings.providers.flatMap { it.models } }
+    val currentModel = remember(allModels, modelId) {
+        val ids = modelId.split(",", "|").map { it.trim() }.filter { it.isNotBlank() }
+        ids.firstNotNullOfOrNull { id -> allModels.firstOrNull { it.modelId == id } }
+    }
+    val currentProvider = remember(currentModel, appSettings) {
+        currentModel?.let { m -> appSettings.providers.firstOrNull { p -> p.models.any { it.id == m.id } } }
+    }
+    // 选中后写回 prefs（Worker 只认这三个 key，无需改动）
+    fun applyModel(model: me.rerere.ai.provider.Model) {
+        val provider = appSettings.providers.firstOrNull { p -> p.models.any { it.id == model.id } }
+        modelId = model.modelId
+        if (provider is ProviderSetting.OpenAI) {
+            baseUrl = provider.baseUrl
+            apiKey = provider.apiKey
+        }
+        prefs.edit()
+            .putString("proactive_model_id", model.modelId)
+            .putString("proactive_provider_id", provider?.id?.toString() ?: "")
+            .putString("proactive_base_url", baseUrl)
+            .putString("proactive_api_key", apiKey)
+            .apply()
+    }
 
     // 连接测试结果（每行URL的通/不通状态）
     val scope = rememberCoroutineScope()
@@ -228,53 +263,112 @@ private fun ProactiveSettingsScreen() {
                             color = TulpaPinkDark
                         )
 
-                        OutlinedTextField(
-                            value = baseUrl,
-                            onValueChange = { baseUrl = it },
-                            label = { Text("Base URL（可多行/逗号分隔，从上到下自动切换）") },
-                            placeholder = { Text("局域网: http://192.168.x.x:3000/v1\n公网: https://xxx.net/v1") },
+                        // ===== 模型：从已配置的 provider 里挑 =====
+                        Card(
                             modifier = Modifier.fillMaxWidth(),
-                            singleLine = false,
-                            minLines = 2,
-                            maxLines = 4,
                             shape = RoundedCornerShape(12.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = TulpaPinkButton,
-                                unfocusedBorderColor = TulpaPinkAccent,
-                                cursorColor = TulpaPinkButton
-                            )
-                        )
+                            colors = CardDefaults.cardColors(containerColor = TulpaWhite),
+                            border = BorderStroke(1.dp, TulpaPinkAccent)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    "模型",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = TulpaPinkDark
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    ModelSelector(
+                                        modelId = currentModel?.id,
+                                        providers = appSettings.providers,
+                                        type = ModelType.CHAT,
+                                        onSelect = { model -> applyModel(model) }
+                                    )
+                                }
+                                Text(
+                                    when {
+                                        currentModel != null && currentProvider != null ->
+                                            currentProvider.name + " / " + currentModel.displayName.ifBlank { currentModel.modelId }
+                                        modelId.isNotBlank() -> modelId
+                                        else -> "还没选模型"
+                                    },
+                                    fontSize = 12.sp,
+                                    color = Color(0xFF8C7A80),
+                                    maxLines = 2
+                                )
+                                TextButton(
+                                    onClick = { showManual = !showManual },
+                                    contentPadding = PaddingValues(0.dp)
+                                ) {
+                                    Text(
+                                        if (showManual) "收起手动填写" else "手动填写 Base URL / Key / 模型",
+                                        fontSize = 12.sp,
+                                        color = TulpaPinkButton
+                                    )
+                                }
+                                AnimatedVisibility(
+                                    visible = showManual,
+                                    enter = expandVertically(),
+                                    exit = shrinkVertically()
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedTextField(
+                                    value = baseUrl,
+                                    onValueChange = { baseUrl = it },
+                                    label = { Text("Base URL（可多行/逗号分隔，从上到下自动切换）") },
+                                    placeholder = { Text("局域网: http://192.168.x.x:3000/v1\n公网: https://xxx.net/v1") },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = false,
+                                    minLines = 2,
+                                    maxLines = 4,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = TulpaPinkButton,
+                                        unfocusedBorderColor = TulpaPinkAccent,
+                                        cursorColor = TulpaPinkButton
+                                    )
+                                )
 
-                        OutlinedTextField(
-                            value = apiKey,
-                            onValueChange = { apiKey = it },
-                            label = { Text("API Key") },
-                            placeholder = { Text("sk-...") },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = TulpaPinkButton,
-                                unfocusedBorderColor = TulpaPinkAccent,
-                                cursorColor = TulpaPinkButton
-                            )
-                        )
+                                OutlinedTextField(
+                                    value = apiKey,
+                                    onValueChange = { apiKey = it },
+                                    label = { Text("API Key") },
+                                    placeholder = { Text("sk-...") },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true,
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = TulpaPinkButton,
+                                        unfocusedBorderColor = TulpaPinkAccent,
+                                        cursorColor = TulpaPinkButton
+                                    )
+                                )
 
-                        OutlinedTextField(
-                            value = modelId,
-                            onValueChange = { modelId = it },
-                            label = { Text("Model\uFF08\u53EF\u9017\u53F7\u5206\u9694\u591A\u4E2A\uFF0C\u4F9D\u6B21\u81EA\u52A8\u5207\u6362\uFF09") },
-                            placeholder = { Text("claude-sonnet-4-20250514, gpt-4o") },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = TulpaPinkButton,
-                                unfocusedBorderColor = TulpaPinkAccent,
-                                cursorColor = TulpaPinkButton
-                            )
-                        )
+                                OutlinedTextField(
+                                    value = modelId,
+                                    onValueChange = { modelId = it },
+                                    label = { Text("Model\uFF08\u53EF\u9017\u53F7\u5206\u9694\u591A\u4E2A\uFF0C\u4F9D\u6B21\u81EA\u52A8\u5207\u6362\uFF09") },
+                                    placeholder = { Text("claude-sonnet-4-20250514, gpt-4o") },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = TulpaPinkButton,
+                                        unfocusedBorderColor = TulpaPinkAccent,
+                                        cursorColor = TulpaPinkButton
+                                    )
+                                )
+                                    }
+                                }
+                            }
+                        }
 
                         OutlinedTextField(
                             value = interval,

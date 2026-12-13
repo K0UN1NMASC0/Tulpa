@@ -711,11 +711,11 @@ private fun QuickMessageButton(
             quickMessages = quickMessages,
             onSelect = { quickMessage ->
                 // Strip custom URL from sticker content before sending to AI
-                // (表情包:ID|URL) → (表情包:ID)
+                // (表情包:ID|URL) → 【表情包:ID】
                 val content = quickMessage.content
                 val info = extractStickerInfo(content)
                 val cleanContent = if (info != null && info.customUrl != null) {
-                    content.replace("(表情包:${info.id}|${info.customUrl})", "(表情包:${info.id})")
+                    content.replace("(表情包:${info.id}|${info.customUrl})", "【表情包:${info.id}】")
                 } else {
                     content
                 }
@@ -860,7 +860,7 @@ private fun StickerPanel(
     }
 }
 
-private val stickerPattern = Regex("""\(表情包:(.+)\)""")
+private val stickerPattern = Regex("""[（(【]\s*表情包[:：]\s*(.+?)\s*[）)】]""")
 
 /**
  * 从快捷消息 content 中解析表情包信息。
