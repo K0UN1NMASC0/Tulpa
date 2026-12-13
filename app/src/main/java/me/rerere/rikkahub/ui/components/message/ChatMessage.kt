@@ -120,7 +120,6 @@ import coil3.compose.AsyncImage
 import me.rerere.rikkahub.data.model.QuickMessage
 import androidx.compose.ui.layout.ContentScale
 import me.rerere.rikkahub.utils.VoiceBlockUtils
-import me.rerere.rikkahub.utils.BubbleSplit
 import me.rerere.rikkahub.data.voice.VoiceCacheManager
 import me.rerere.rikkahub.ui.context.LocalSettings
 import androidx.compose.material3.HorizontalDivider
@@ -530,65 +529,24 @@ private fun MessagePartsBlock(
                                 val textClean = inlineSplit.first
                                 val effectiveTranslation = translationText ?: inlineSplit.second
 
-                                // ===== 多气泡分条（仅对开关打开后新生成的消息生效）=====
-                                // 生成过程中也分条：否则流式阶段会把【分】分隔符原样显示出来，
-                                // 生成结束再从一整条跳成多条，观感是「从半条气泡开始重画」。
+                                // 分条功能已移除：一条消息始终只渲染一条气泡
                                 val splitSetting = settings.displaySetting
-                                val canSplit = splitSetting.bubbleSplitEnabled &&
-                                    // 翻译分离模式：原文与译文放在同一条气泡里（微信式），不做分条
-                                    assistant?.enableTranslationSplit != true &&
-                                    // 已提取出译文的消息也不分条，否则译文会被每个分条重复渲染一遍
-                                    effectiveTranslation.isNullOrBlank() &&
-                                    BubbleSplit.isEligible(messageCreatedAtMs, splitSetting.bubbleSplitSinceMs)
-                                val segments = remember(
-                                    textClean,
-                                    canSplit,
-                                    splitSetting.bubbleSplitEnabled,
-                                    splitSetting.bubbleSplitSeparator,
-                                    assistant?.enableTranslationSplit,
-                                    effectiveTranslation,
-                                ) {
-                                    when {
-                                        canSplit ->
-                                            BubbleSplit.splitLines(textClean)
-
-                                        // 开关开着但这次不分（如翻译分离模式）：把分隔符从显示里去掉，
-                                        // 别让【分】原样留在气泡里
-                                        else -> listOf(textClean.replace(BubbleSplit.LEGACY_SEPARATOR, " "))
-                                    }
-                                }
+                                val textClean = textCleanRaw.replace("【分】", " ")
 
                                 // Wrap in Column so main bubble renders ABOVE voice bubble
                                 Column {
-                                    // 是否播放「一个一个跳出来」的入场动画：
-                                    // 流式生成中、或者这条消息是刚来的（8 秒内）才播，
-                                    // 往上翻历史时不播，否则每次滚动页面都在蹦。
-                                    val popAnimate = loading || (
-                                        messageCreatedAtMs > 0L &&
-                                            System.currentTimeMillis() - messageCreatedAtMs < 8_000L
-                                        )
-                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        segments.forEachIndexed { segmentIndex, segment ->
-                                            BubblePopIn(
-                                                index = segmentIndex,
-                                                animate = popAnimate,
-                                            ) {
-                                                RenderAiTextSegment(
-                                                    text = segment,
-                                                    showBubble = splitSetting.showAssistantBubble,
-                                                    bubbleShape = aiBubbleShape,
-                                                    bubbleColor = aiBubbleColor,
-                                                    bubbleBorder = bubbleBorder,
-                                                    textStyle = aiTextStyle,
-                                                    assistant = assistant,
-                                                    quickMessages = settings.quickMessages,
-                                                    handleClickCitation = handleClickCitation,
-                                                    translation = effectiveTranslation,
-                                                    separateTranslationBubble = splitSetting.bubbleSplitEnabled,
-                                                )
-                                            }
-                                        }
-                                    }
+                                    RenderAiTextSegment(
+                                        text = textClean,
+                                        showBubble = splitSetting.showAssistantBubble,
+                                        bubbleShape = aiBubbleShape,
+                                        bubbleColor = aiBubbleColor,
+                                        bubbleBorder = bubbleBorder,
+                                        textStyle = aiTextStyle,
+                                        assistant = assistant,
+                                        quickMessages = settings.quickMessages,
+                                        handleClickCitation = handleClickCitation,
+                                        translation = effectiveTranslation,
+                                    )
 
                                 // Render voice bubble below the main bubble if voice block exists
                                 if (voiceContent != null) {
