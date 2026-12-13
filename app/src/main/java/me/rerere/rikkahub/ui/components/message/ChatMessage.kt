@@ -225,7 +225,7 @@ fun ChatMessage(
         }
 
         // 时间：贴在最底下那条气泡的右下角外侧，跟气泡底部平齐
-        if (settings.displaySetting.showDateTimeInMessage) {
+        if (settings.showDateTimeInMessage) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
