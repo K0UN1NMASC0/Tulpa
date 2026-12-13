@@ -39,36 +39,11 @@ fun ModeInjectionsContent(
     onToggle: (kotlin.uuid.Uuid, Boolean) -> Unit,
     modifier: Modifier = Modifier,
     onManage: (() -> Unit)? = null,
-    onToggleAll: ((Boolean) -> Unit)? = null,
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        if (onToggleAll != null && quickMessages.isNotEmpty()) {
-            item {
-                val allOn = quickMessages.all { selectedIds.contains(it.id) }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "成组一次开关：",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    TextButton(onClick = { onToggleAll(true) }, enabled = !allOn) {
-                        Text("全部启用")
-                    }
-                    TextButton(onClick = { onToggleAll(false) }, enabled = allOn) {
-                        Text("全部关闭")
-                    }
-                }
-            }
-        }
         items(modeInjections) { injection ->
             ListItem(
                 headlineContent = {
@@ -182,11 +157,36 @@ fun QuickMessagesContent(
     onToggle: (kotlin.uuid.Uuid, Boolean) -> Unit,
     modifier: Modifier = Modifier,
     onManage: (() -> Unit)? = null,
+    onToggleAll: ((Boolean) -> Unit)? = null,
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
+        if (onToggleAll != null && quickMessages.isNotEmpty()) {
+            item {
+                val allOn = quickMessages.all { selectedIds.contains(it.id) }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "成组一次开关：",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(onClick = { onToggleAll(true) }, enabled = !allOn) {
+                        Text("全部启用")
+                    }
+                    TextButton(onClick = { onToggleAll(false) }, enabled = allOn) {
+                        Text("全部关闭")
+                    }
+                }
+            }
+        }
         items(quickMessages, key = { it.id }) { quickMessage ->
             ListItem(
                 headlineContent = {
