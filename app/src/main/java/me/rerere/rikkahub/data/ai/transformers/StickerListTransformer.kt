@@ -49,9 +49,9 @@ object StickerListTransformer : InputMessageTransformer {
         // 2026-12-12 晚：别用「只能…不能编造」这种命令口吻，改成「想发就从这里挑」。
         // 2026-12-13：带上标题，让模型知道每张图是什么梗，不用再手动维护一份目录提示词
         val stickerList = stickers.joinToString("、") { (title, id) ->
-            if (title == id) id else "$title=$id"
+            title.ifEmpty { id }
         }
-        val injection = "\n\n<sticker_list>可用表情包（左边是名字，等号后面是发送时写的 ID；想发就写【表情包:ID】）: $stickerList</sticker_list>"
+        val injection = "\n\n<sticker_list>可用表情包（想发就写 [[SEND_EMOJI: 名字]]，名字从下面这些里挑）: $stickerList</sticker_list>"
 
         // 注入到第一条 SYSTEM 消息末尾
         var injected = false

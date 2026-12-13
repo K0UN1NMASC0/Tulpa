@@ -932,40 +932,47 @@ private fun AiSegmentStickerRow(
 // ==================== Inline Sticker Rendering ====================
 
 private val stickerPattern = Regex("""[（(【]\s*表情包[:：]\s*(.+?)\s*[）)】]""")
+private val sendEmojiPattern = Regex("""\[\[\s*SEND_EMOJI\s*[:：]\s*(.+?)\s*\]\]""")
+
+/** 把 [[SEND_EMOJI: 名字]] 归一化成内部格式【表情包:名字】 */
+private fun normalizeEmojiTags(text: String): String =
+    sendEmojiPattern.replace(text) { "【表情包:${it.groupValues[1].trim()}】" }
 private val timeReminderPattern = Regex("""<time_reminder>[\s\S]*?</time_reminder>\n?""")
 
 /**
  * 检测文本是否为纯表情包消息（一个或多个连续表情包，中间允许空白）。
  */
 private fun extractPureStickerIdFromText(text: String): String? {
-    val ids = extractAllStickerIds(text)
+    val normalized = normalizeEmojiTags(text)
+    val ids = extractAllStickerIds(normalized)
     if (ids.isEmpty()) return null
-    val stripped = stickerPattern.replace(text, "").trim()
+    val stripped = stickerPattern.replace(normalized, "").trim()
     return if (stripped.isEmpty()) ids.first() else null
 }
 
 private fun extractAllStickerIds(text: String): List<String> {
-    return stickerPattern.findAll(text).map { it.groupValues[1] }.toList()
+    return stickerPattern.findAll(normalizeEmojiTags(text)).map { it.groupValues[1] }.toList()
 }
 
 private fun isPureStickerMessage(text: String): Boolean {
-    val ids = extractAllStickerIds(text)
+    val normalized = normalizeEmojiTags(text)
+    val ids = extractAllStickerIds(normalized)
     if (ids.isEmpty()) return false
-    return stickerPattern.replace(text, "").trim().isEmpty()
+    return stickerPattern.replace(normalized, "").trim().isEmpty()
 }
 
 /**
  * 从混合内容中提取表情包ID（如果存在）。
  */
 private fun extractMixedStickerId(text: String): String? {
-    return stickerPattern.find(text)?.groupValues?.get(1)
+    return stickerPattern.find(normalizeEmojiTags(text))?.groupValues?.get(1)
 }
 
 /**
  * 从混合内容中移除表情包标签，返回纯文本部分。
  */
 private fun stripStickerTag(text: String): String {
-    return stickerPattern.replace(text, "").trim()
+    return stickerPattern.replace(normalizeEmojiTags(text), "").trim()
 }
 
 /**
@@ -982,7 +989,8 @@ private fun stripTimeReminder(text: String): String {
  */
 private fun resolveStickerImageModel(stickerId: String, quickMessages: List<QuickMessage>): Any? {
     val localMatch = quickMessages.firstOrNull { qm ->
-        qm.localImagePath != null && stickerPattern.containsMatchIn(qm.content) && qm.content.contains(stickerId)
+        qm.localImagePath != null && stickerPattern.containsMatchIn(qm.content) &&
+            (qm.content.contains(stickerId) || qm.title.trim() == stickerId.trim())
     }
     if (localMatch?.localImagePath != null) {
         return java.io.File(localMatch.localImagePath)

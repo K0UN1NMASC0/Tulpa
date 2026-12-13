@@ -863,6 +863,10 @@ private fun StickerPanel(
 }
 
 private val stickerPattern = Regex("""[（(【]\s*表情包[:：]\s*(.+?)\s*[）)】]""")
+private val sendEmojiPattern = Regex("""\[\[\s*SEND_EMOJI\s*[:：]\s*(.+?)\s*\]\]""")
+
+private fun normalizeEmojiTags(text: String): String =
+    sendEmojiPattern.replace(text) { "【表情包:${it.groupValues[1].trim()}】" }
 
 /**
  * 从快捷消息 content 中解析表情包信息。
@@ -876,7 +880,7 @@ private data class StickerInfo(
 )
 
 private fun extractStickerInfo(content: String): StickerInfo? {
-    val raw = stickerPattern.find(content)?.groupValues?.get(1) ?: return null
+    val raw = stickerPattern.find(normalizeEmojiTags(content))?.groupValues?.get(1) ?: return null
     val pipeIndex = raw.indexOf('|')
     return if (pipeIndex > 0 && raw.substring(pipeIndex + 1).startsWith("http")) {
         StickerInfo(
