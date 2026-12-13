@@ -215,7 +215,7 @@ fun ChatMessage(
             expanded = showActions && showActionsMenu,
             onDismissRequest = { showActionsMenu = false },
         ) {
-            Box(modifier = Modifier.padding(horizontal = 4.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 4.dp)) {
                 ChatMessageActionButtons(
                     message = message,
                     onRegenerate = onRegenerate,
