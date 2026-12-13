@@ -531,7 +531,6 @@ private fun MessagePartsBlock(
 
                                 // 分条功能已移除：一条消息始终只渲染一条气泡
                                 val splitSetting = settings.displaySetting
-                                val textClean = textCleanRaw.replace("【分】", " ")
 
                                 // Wrap in Column so main bubble renders ABOVE voice bubble
                                 Column {
