@@ -18,7 +18,7 @@ import me.rerere.rikkahub.data.datastore.getQuickMessagesOfAssistant
 object StickerListTransformer : InputMessageTransformer {
 
     // 匹配快捷消息中的【表情包:xxx】或 (表情包:xxx) 旧格式，提取 xxx 部分
-    private val stickerPattern = Regex("""[（(【]\s*表情包[:：]\s*(.+?)\s*[）)】]""")
+    private val stickerPattern = Regex("""【\s*表情包[:：]\s*(.+?)\s*】""")
 
     /**
      * 从匹配到的原始内容中提取纯 ID（去掉 |URL 部分）。

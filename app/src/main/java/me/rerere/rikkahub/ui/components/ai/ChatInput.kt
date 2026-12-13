@@ -869,7 +869,7 @@ private fun StickerPanel(
     }
 }
 
-private val stickerPattern = Regex("""[（(【]\s*表情包[:：]\s*(.+?)\s*[）)】]""")
+private val stickerPattern = Regex("""【\s*表情包[:：]\s*(.+?)\s*】""")
 private val sendEmojiPattern = Regex("""\[\[\s*SEND_EMOJI\s*[:：]\s*(.+?)\s*\]\]""")
 
 private fun normalizeEmojiTags(text: String): String =

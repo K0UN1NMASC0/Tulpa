@@ -44,28 +44,40 @@ object TranslationSplitTransformer : OutputMessageTransformer {
     private val KANA_REGEX = Regex("""[\u3040-\u30ff]""")
 
     private fun splitPlainLineTranslation(message: UIMessage, fullText: String): UIMessage {
-        val lines = fullText.split("\n")
-        if (lines.size < 2) return message
-        val keep = lines.toMutableList()
-        val moved = mutableListOf<String>()
-        while (keep.size >= 2) {
-            val last = keep.last().trim()
-            val prev = keep[keep.size - 2].trim()
-            val lastIsChineseOnly = last.isNotEmpty() && CHINESE_CHAR_REGEX.containsMatchIn(last) &&
-                !KANA_REGEX.containsMatchIn(last)
-            val prevIsJapanese = prev.isNotEmpty() && KANA_REGEX.containsMatchIn(prev)
-            if (lastIsChineseOnly && prevIsJapanese) {
-                moved.add(0, keep.removeAt(keep.size - 1).trim())
-            } else {
-                break
-            }
+        val lines = fullText.split("\n").toMutableList()
+        // 从尾部往前扫：跳过空行，把连续的纯中文行当译文
+        var idx = lines.lastIndex
+        val padded = run {
+            val out = lines.toMutableList()
+            while (out.isNotEmpty() && out.last().isBlank()) out.removeAt(out.lastIndex)
+            out
         }
-        if (moved.isEmpty()) return message
+        if (padded.size < 2) return message
 
-        val cleaned = keep.joinToString("\n").trim()
-        if (cleaned.isBlank()) return message
+        var endIdx = padded.size - 1
+        var startIdx = -1
+        var i = endIdx
+        while (i >= 0) {
+            val line = padded[i].trim()
+            if (line.isEmpty()) { i--; continue }
+            val chineseOnly = CHINESE_CHAR_REGEX.containsMatchIn(line) && !KANA_REGEX.containsMatchIn(line)
+            if (chineseOnly) { startIdx = i; i-- } else break
+        }
+        if (startIdx < 0) return message
 
-        val translationText = moved.joinToString("\n")
+        // 译文上面必须是含假名的日文行（中间可以隔空行）
+        var prev = startIdx - 1
+        while (prev >= 0 && padded[prev].isBlank()) prev--
+        if (prev < 0) return message
+        if (!KANA_REGEX.containsMatchIn(padded[prev])) return message
+
+        val translationText = padded.subList(startIdx, padded.size)
+            .map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
+        val cleanedLines = padded.subList(0, startIdx)
+            .map { it.trimEnd() }
+        val cleaned = cleanedLines.joinToString("\n").trim()
+        if (cleaned.isBlank() || translationText.isBlank()) return message
+
         val newParts = message.parts.filterNot { it is UIMessagePart.Text }.toMutableList()
         newParts.add(0, UIMessagePart.Text(cleaned))
         return message.copy(parts = newParts, translation = translationText)

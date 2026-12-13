@@ -933,7 +933,7 @@ private fun AiSegmentStickerRow(
 
 // ==================== Inline Sticker Rendering ====================
 
-private val stickerPattern = Regex("""[（(【]\s*表情包[:：]\s*(.+?)\s*[）)】]""")
+private val stickerPattern = Regex("""【\s*表情包[:：]\s*(.+?)\s*】""")
 private val sendEmojiPattern = Regex("""\[\[\s*SEND_EMOJI\s*[:：]\s*(.+?)\s*\]\]""")
 
 /** 把 [[SEND_EMOJI: 名字]] 归一化成内部格式【表情包:名字】 */
