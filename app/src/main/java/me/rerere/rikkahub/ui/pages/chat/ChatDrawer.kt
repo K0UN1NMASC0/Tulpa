@@ -1,5 +1,10 @@
 package me.rerere.rikkahub.ui.pages.chat
 
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.rotate
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -1051,6 +1056,19 @@ private fun DrawerProfileCard(
         val plateWidth = maxWidth * 0.70f
         val plateHeight = plateWidth / PLATE_ASPECT
         val avatarSize = plateWidth * 0.37f
+        // 左上角的「纸签」打底：从盘子后面露出的一角，不做文字
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .offset(x = -plateWidth * 0.40f, y = -plateHeight * 0.36f)
+                .rotate(-4f)
+                .width(plateWidth * 0.34f)
+                .height(plateHeight * 0.13f)
+                .shadow(3.dp, RoundedCornerShape(7.dp), clip = false)
+                .clip(RoundedCornerShape(7.dp))
+                .background(Color(0xFFFFF7F4))
+                .border(1.dp, Color(0xFFF3DED6), RoundedCornerShape(7.dp)),
+        )
         Box(
             modifier = Modifier
                 .align(Alignment.Center)
