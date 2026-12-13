@@ -502,20 +502,32 @@ private fun MessagePartsBlock(
 
                                 // Wrap in Column so main bubble renders ABOVE voice bubble
                                 Column {
+                                    // 是否播放「一个一个跳出来」的入场动画：
+                                    // 流式生成中、或者这条消息是刚来的（8 秒内）才播，
+                                    // 往上翻历史时不播，否则每次滚动页面都在蹦。
+                                    val popAnimate = loading || (
+                                        messageCreatedAtMs > 0L &&
+                                            System.currentTimeMillis() - messageCreatedAtMs < 8_000L
+                                        )
                                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        segments.forEach { segment ->
-                                            RenderAiTextSegment(
-                                                text = segment,
-                                                showBubble = splitSetting.showAssistantBubble,
-                                                bubbleShape = aiBubbleShape,
-                                                bubbleColor = aiBubbleColor,
-                                                bubbleBorder = bubbleBorder,
-                                                textStyle = aiTextStyle,
-                                                assistant = assistant,
-                                                quickMessages = settings.quickMessages,
-                                                handleClickCitation = handleClickCitation,
-                                                translation = translationText,
-                                            )
+                                        segments.forEachIndexed { segmentIndex, segment ->
+                                            BubblePopIn(
+                                                index = segmentIndex,
+                                                animate = popAnimate,
+                                            ) {
+                                                RenderAiTextSegment(
+                                                    text = segment,
+                                                    showBubble = splitSetting.showAssistantBubble,
+                                                    bubbleShape = aiBubbleShape,
+                                                    bubbleColor = aiBubbleColor,
+                                                    bubbleBorder = bubbleBorder,
+                                                    textStyle = aiTextStyle,
+                                                    assistant = assistant,
+                                                    quickMessages = settings.quickMessages,
+                                                    handleClickCitation = handleClickCitation,
+                                                    translation = translationText,
+                                                )
+                                            }
                                         }
                                     }
 
