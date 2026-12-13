@@ -296,13 +296,17 @@ private fun QuickMessageTile(
     }
 }
 
-/** 标题=名字，内容=表情包 ID 或图片 URL；保存时自动补上【表情包:】 */
+/**
+ * 标题=名字（AI 也用这个名字）；内容可以留空（默认用标题当 ID），
+ * 也可以填 ID 或图片 URL；保存时统一包成【表情包:…】。
+ */
 private fun normalizeStickerContent(rawContent: String, rawTitle: String): String {
     val content = rawContent.trim()
-    if (content.isEmpty()) return content
+    val title = rawTitle.trim()
     if (content.contains("表情包")) return content
+    if (content.isEmpty()) return if (title.isEmpty()) "" else "【表情包:$title】"
     return if (content.startsWith("http://", true) || content.startsWith("https://", true)) {
-        "【表情包:${rawTitle.trim()}|$content】"
+        "【表情包:$title|$content】"
     } else {
         "【表情包:$content】"
     }
@@ -373,12 +377,12 @@ private fun EditQuickMessageDialog(
                     onValueChange = { quickMessageContent = it },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text(stringResource(R.string.assistant_page_quick_message_content)) },
-                    placeholder = { Text("表情包 ID，或者图片链接") },
+                    placeholder = { Text("可留空；也可填 ID 或图片链接") },
                     minLines = 2,
                     maxLines = 4,
                 )
                 Text(
-                    "名字会直接进 AI 的表情包目录（比如「开心」），内容只填 ID 或图片链接，保存时自动套上【表情包:…】",
+                    "标题就是 AI 认的名字（比如「开心」）；内容可以留空，选了图就能发",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -436,7 +440,7 @@ private fun EditQuickMessageDialog(
                         )
                     )
                 },
-                enabled = quickMessageTitle.isNotBlank() && quickMessageContent.isNotBlank(),
+                enabled = quickMessageTitle.isNotBlank(),
             ) {
                 Text(stringResource(R.string.assistant_page_save))
             }
