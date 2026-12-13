@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.components.message
 
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -145,11 +147,16 @@ fun ChatMessage(
     )
     var showActionsSheet by remember { mutableStateOf(false) }
     var showSelectCopySheet by remember { mutableStateOf(false) }
+    var showActionsMenu by remember { mutableStateOf(false) }
     val navController = LocalNavController.current
     val context = LocalContext.current
     val colorScheme = MaterialTheme.colorScheme
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .pointerInput(message) {
+                detectTapGestures(onLongPress = { showActionsMenu = true })
+            },
         horizontalAlignment = if (message.role == MessageRole.USER) Alignment.End else Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -204,7 +211,7 @@ fun ChatMessage(
         }
 
         AnimatedVisibility(
-            visible = showActions,
+            visible = showActions && showActionsMenu,
             enter = slideInVertically { it / 2 } + fadeIn(),
             exit = slideOutVertically { it / 2 } + fadeOut()
         ) {
@@ -217,6 +224,7 @@ fun ChatMessage(
                     node = node,
                     onUpdate = onUpdate,
                     onOpenActionSheet = {
+                        showActionsMenu = false
                         showActionsSheet = true
                     },
                     onTranslate = onTranslate,
