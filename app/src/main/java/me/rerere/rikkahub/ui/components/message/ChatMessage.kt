@@ -584,6 +584,7 @@ private fun MessagePartsBlock(
                                                     quickMessages = settings.quickMessages,
                                                     handleClickCitation = handleClickCitation,
                                                     translation = effectiveTranslation,
+                                                    separateTranslationBubble = splitSetting.bubbleSplitEnabled,
                                                 )
                                             }
                                         }
@@ -843,6 +844,7 @@ private fun RenderAiTextSegment(
     quickMessages: List<QuickMessage>,
     handleClickCitation: (String) -> Unit,
     translation: String? = null,
+    separateTranslationBubble: Boolean = false,
 ) {
     val isPureSticker = isPureStickerMessage(text)
     val mixedStickerIds = if (!isPureSticker) extractAllStickerIds(text) else emptyList()
@@ -863,7 +865,11 @@ private fun RenderAiTextSegment(
             }
         }
         if (!translation.isNullOrBlank()) {
-            AiTranslationBubble(translation, bubbleShape, bubbleColor, bubbleBorder, textStyle)
+            if (separateTranslationBubble) {
+                AiTranslationBubble(translation, bubbleShape, bubbleColor, bubbleBorder, textStyle)
+            } else {
+                AiTranslationBubble(translation, bubbleShape, bubbleColor, bubbleBorder, textStyle, asOwnBubble = false)
+            }
         }
     } else if (showBubble) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -886,7 +892,11 @@ private fun RenderAiTextSegment(
                 }
             }
             if (!translation.isNullOrBlank()) {
-                AiTranslationBubble(translation, bubbleShape, bubbleColor, bubbleBorder, textStyle)
+                if (separateTranslationBubble) {
+                    AiTranslationBubble(translation, bubbleShape, bubbleColor, bubbleBorder, textStyle)
+                } else {
+                    AiSegmentTranslation(translation, textStyle)
+                }
             }
             // 表情包单独一个气泡，不挤在文字气泡里
             if (mixedStickerIds.isNotEmpty()) {
@@ -905,7 +915,13 @@ private fun RenderAiTextSegment(
                     onClickCitation = handleClickCitation,
                     modifier = Modifier.animateContentSize()
                 )
-                if (!translation.isNullOrBlank()) AiSegmentTranslation(translation, textStyle)
+                if (!translation.isNullOrBlank()) {
+                    if (separateTranslationBubble) {
+                        AiTranslationBubble(translation, bubbleShape, bubbleColor, bubbleBorder, textStyle)
+                    } else {
+                        AiSegmentTranslation(translation, textStyle)
+                    }
+                }
             }
             if (mixedStickerIds.isNotEmpty()) {
                 AiStickerBubble(mixedStickerIds, bubbleShape, bubbleColor, bubbleBorder, quickMessages)
@@ -948,14 +964,10 @@ private fun AiTranslationBubble(
     color: Color,
     border: BorderStroke?,
     textStyle: TextStyle,
+    asOwnBubble: Boolean = true,
 ) {
-    Surface(
-        modifier = Modifier.animateContentSize(),
-        shape = shape,
-        color = color,
-        border = border,
-    ) {
-        Column(modifier = Modifier.padding(8.dp)) {
+    val inner: @Composable () -> Unit = {
+        Column(modifier = if (asOwnBubble) Modifier.padding(8.dp) else Modifier.padding(top = 2.dp)) {
             MarkdownBlock(
                 content = translation,
                 style = textStyle.copy(
