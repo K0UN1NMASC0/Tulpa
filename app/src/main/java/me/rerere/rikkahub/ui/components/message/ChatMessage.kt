@@ -512,7 +512,12 @@ private fun MessagePartsBlock(
                                 val voiceContent = if (settings.enableVoiceBlock) VoiceBlockUtils.extractVoiceContent(part.text) else null
                                 val textAfterVoiceStrip = if (voiceContent != null) VoiceBlockUtils.stripVoiceBlock(part.text) else part.text
                                 // Strip time_reminder tags from display
-                                val textClean = stripTimeReminder(textAfterVoiceStrip)
+                                val textCleanRaw = stripTimeReminder(textAfterVoiceStrip)
+                                // 展示时也做一次「日文行 + 中文译文行」的拆分：
+                                // 已经存在库里的老消息不会再过转换器，不在这里拆就永远没分隔线
+                                val inlineSplit = remember(textCleanRaw) { splitInlineTranslation(textCleanRaw) }
+                                val textClean = inlineSplit.first
+                                val effectiveTranslation = translationText ?: inlineSplit.second
 
                                 // ===== 多气泡分条（仅对开关打开后新生成的消息生效）=====
                                 // 生成过程中也分条：否则流式阶段会把【分】分隔符原样显示出来，
@@ -522,7 +527,7 @@ private fun MessagePartsBlock(
                                     // 翻译分离模式：原文与译文放在同一条气泡里（微信式），不做分条
                                     assistant?.enableTranslationSplit != true &&
                                     // 已提取出译文的消息也不分条，否则译文会被每个分条重复渲染一遍
-                                    translationText.isNullOrBlank() &&
+                                    effectiveTranslation.isNullOrBlank() &&
                                     BubbleSplit.isEligible(messageCreatedAtMs, splitSetting.bubbleSplitSinceMs)
                                 val segments = remember(
                                     textClean,
@@ -530,6 +535,7 @@ private fun MessagePartsBlock(
                                     splitSetting.bubbleSplitEnabled,
                                     splitSetting.bubbleSplitSeparator,
                                     assistant?.enableTranslationSplit,
+                                    effectiveTranslation,
                                 ) {
                                     when {
                                         canSplit ->
@@ -566,7 +572,7 @@ private fun MessagePartsBlock(
                                                     assistant = assistant,
                                                     quickMessages = settings.quickMessages,
                                                     handleClickCitation = handleClickCitation,
-                                                    translation = translationText,
+                                                    translation = effectiveTranslation,
                                                 )
                                             }
                                         }
@@ -924,7 +930,11 @@ private fun AiSegmentTranslation(translation: String, textStyle: TextStyle) {
     AiTranslationDivider()
     MarkdownBlock(
         content = translation,
-        style = textStyle,
+        // 译文字号 0.9em、不透明度 0.85（跟小手机2 的 .bilingual-translation 一致）
+        style = textStyle.copy(
+            fontSize = textStyle.fontSize * 0.9f,
+            color = textStyle.color.copy(alpha = 0.85f),
+        ),
         onClickCitation = {},
     )
 }
@@ -1106,4 +1116,36 @@ fun StickerAppendedImage(
             }
         },
     )
+}
+
+/** 把「日文原文行（含假名）+ 隔着空行的中文译文行」在展示时拆开（旧消息兜底） */
+private val KANA_ONLY_REGEX = Regex("""[\u3040-\u30ff]""")
+private val HANZI_REGEX = Regex("""[\u4e00-\u9fff]""")
+
+private fun splitInlineTranslation(text: String): Pair<String, String?> {
+    val lines = text.split("\n")
+    var end = lines.lastIndex
+    while (end >= 0 && lines[end].isBlank()) end--
+    if (end < 1) return text to null
+
+    var i = end
+    var firstTranslated = -1
+    while (i >= 0) {
+        val line = lines[i].trim()
+        if (line.isEmpty()) { i--; continue }
+        val isTranslation = HANZI_REGEX.containsMatchIn(line) && !KANA_ONLY_REGEX.containsMatchIn(line)
+        if (isTranslation) { firstTranslated = i; i-- } else break
+    }
+    if (firstTranslated < 0) return text to null
+
+    var prev = firstTranslated - 1
+    while (prev >= 0 && lines[prev].isBlank()) prev--
+    if (prev < 0) return text to null
+    if (!KANA_ONLY_REGEX.containsMatchIn(lines[prev])) return text to null
+
+    val translation = lines.subList(firstTranslated, end + 1)
+        .map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
+    val body = lines.subList(0, prev + 1).joinToString("\n").trimEnd()
+    if (translation.isBlank() || body.isBlank()) return text to null
+    return body to translation
 }
