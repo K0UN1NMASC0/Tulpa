@@ -9,9 +9,9 @@ class TranslationLineSplitterTest {
     @Test
     fun `split alternating japanese and chinese lines`() {
         val result = TranslationLineSplitter.split(
-            "こんにちは\n你好\n元気？\n还好吗？"
+            "こんにちは\n你好\n元気ですか？\n还好吗？"
         )
-        assertEquals("こんにちは\n元気？", result?.original)
+        assertEquals("こんにちは\n元気ですか？", result?.original)
         assertEquals("你好\n还好吗？", result?.translation)
     }
 

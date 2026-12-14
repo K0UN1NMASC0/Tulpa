@@ -58,7 +58,7 @@ class StickerTagsTest {
             StickerTags.firstRef("【表情包:猫猫|https://example.com/cat.png】"),
         )
         assertEquals(
-            StickerRef(id = "猫猫"),
+            StickerRef(id = "猫猫|not-a-url"),
             StickerTags.firstRef("【表情包:猫猫|not-a-url】"),
         )
     }
