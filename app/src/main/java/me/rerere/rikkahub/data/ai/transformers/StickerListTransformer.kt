@@ -4,6 +4,7 @@ import me.rerere.ai.core.MessageRole
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.datastore.getQuickMessagesOfAssistant
+import me.rerere.rikkahub.utils.StickerTags
 
 /**
  * 表情包白名单自动注入转换器
@@ -17,18 +18,6 @@ import me.rerere.rikkahub.data.datastore.getQuickMessagesOfAssistant
  */
 object StickerListTransformer : InputMessageTransformer {
 
-    // 匹配快捷消息中的【表情包:xxx】或 (表情包:xxx) 旧格式，提取 xxx 部分
-    private val stickerPattern = Regex("""【\s*表情包[:：]\s*(.+?)\s*】""")
-
-    /**
-     * 从匹配到的原始内容中提取纯 ID（去掉 |URL 部分）。
-     * 例: "亲亲" → "亲亲", "新表情|https://example.com/img.png" → "新表情"
-     */
-    private fun extractPureId(raw: String): String {
-        val pipeIndex = raw.indexOf('|')
-        return if (pipeIndex > 0) raw.substring(0, pipeIndex).trim() else raw
-    }
-
     override suspend fun transform(
         ctx: TransformerContext,
         messages: List<UIMessage>,
@@ -38,9 +27,8 @@ object StickerListTransformer : InputMessageTransformer {
 
         // 从快捷消息里提取（标题, 表情包 ID）——标题是给人看的名字，ID 是发送时写的那个
         val stickers = quickMessages.mapNotNull { qm ->
-            stickerPattern.find(qm.content)?.groupValues?.getOrNull(1)
-                ?.let { extractPureId(it) }
-                ?.let { id -> qm.title.trim().ifEmpty { id } to id }
+            val id = StickerTags.firstRef(qm.content)?.id ?: return@mapNotNull null
+            qm.title.trim().ifEmpty { id } to id
         }.distinctBy { it.second }
 
         if (stickers.isEmpty()) return messages
@@ -51,7 +39,7 @@ object StickerListTransformer : InputMessageTransformer {
         val stickerList = stickers.joinToString("、") { (title, id) ->
             title.ifEmpty { id }
         }
-        val injection = "\n\n<sticker_list>可用表情包（想发就写 [[SEND_EMOJI: 名字]]，名字从下面这些里挑）: $stickerList</sticker_list>"
+        val injection = "\n\n<sticker_list>可用表情包（想发就写【表情包:名字】，名字从下面这些里挑）: $stickerList</sticker_list>"
 
         // 注入到第一条 SYSTEM 消息末尾
         var injected = false

@@ -64,6 +64,7 @@ import me.rerere.rikkahub.data.ai.transformers.StickerListTransformer
 import me.rerere.rikkahub.data.ai.transformers.PlaceholderTransformer
 import me.rerere.rikkahub.data.ai.transformers.PromptInjectionTransformer
 import me.rerere.rikkahub.data.ai.transformers.RegexOutputTransformer
+import me.rerere.rikkahub.data.ai.transformers.StickerTagTransformer
 import me.rerere.rikkahub.data.ai.transformers.TranslationSplitTransformer
 import me.rerere.rikkahub.data.ai.transformers.TemplateTransformer
 import me.rerere.rikkahub.data.ai.transformers.ThinkTagTransformer
@@ -139,6 +140,8 @@ private val outputTransformers by lazy {
         RegexOutputTransformer,
         // 把“日文原文 + 中文译文”拆成原文（气泡上）+ translation（气泡下，中间装饰分隔线）
         TranslationSplitTransformer,
+        // 把模型输出的 [[SEND_EMOJI: x]] 统一成入库格式【表情包:x】
+        StickerTagTransformer,
     )
 }
 

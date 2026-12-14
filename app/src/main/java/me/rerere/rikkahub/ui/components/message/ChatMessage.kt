@@ -6,10 +6,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -54,7 +50,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -111,6 +107,10 @@ import me.rerere.rikkahub.ui.theme.LocalChatFontFamily
 import me.rerere.rikkahub.ui.theme.rememberChatFontFamily
 import me.rerere.rikkahub.ui.theme.extendColors
 import me.rerere.rikkahub.utils.JsonInstant
+import me.rerere.rikkahub.utils.StickerContentBlock
+import me.rerere.rikkahub.utils.StickerRef
+import me.rerere.rikkahub.utils.StickerTags
+import me.rerere.rikkahub.utils.TranslationLineSplitter
 import me.rerere.rikkahub.utils.openUrl
 import me.rerere.rikkahub.utils.urlDecode
 import java.util.Locale
@@ -121,8 +121,6 @@ import me.rerere.rikkahub.data.model.QuickMessage
 import androidx.compose.ui.layout.ContentScale
 import me.rerere.rikkahub.utils.VoiceBlockUtils
 import me.rerere.rikkahub.data.voice.VoiceCacheManager
-import me.rerere.rikkahub.ui.context.LocalSettings
-import androidx.compose.material3.HorizontalDivider
 
 @Composable
 fun ChatMessage(
@@ -156,24 +154,12 @@ fun ChatMessage(
     var showActionsSheet by remember { mutableStateOf(false) }
     var showSelectCopySheet by remember { mutableStateOf(false) }
     var showActionsMenu by remember { mutableStateOf(false) }
-    // 长按气泡的果冻回弹：先压扁，再弹回并略微过冲
-    val jellyScale = remember { Animatable(1f) }
-    LaunchedEffect(showActionsMenu) {
-        if (showActionsMenu) {
-            jellyScale.animateTo(0.97f, tween(durationMillis = 70))
-            jellyScale.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium))
-        }
-    }
     val navController = LocalNavController.current
     val context = LocalContext.current
     val colorScheme = MaterialTheme.colorScheme
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = jellyScale.value
-                scaleY = jellyScale.value
-            }
             .pointerInput(message) {
                 detectTapGestures(onLongPress = { showActionsMenu = true })
             },
@@ -459,57 +445,48 @@ private fun MessagePartsBlock(
                         }
                         val textContent = @Composable {
                             if (role == MessageRole.USER) {
-                                // Check if this is a pure sticker message
-                                val isStickerMsg = isPureStickerMessage(part.text)
-                                val mixedStickerIds = if (!isStickerMsg) extractAllStickerIds(part.text) else emptyList()
-                                if (isStickerMsg) {
-                                    Surface(
-                                        modifier = Modifier
-                                            .animateContentSize()
-                                            .combinedClickable(
-                                                onClick = { onUserMessageClick?.invoke() },
-                                                onLongClick = { onLongPressMessage?.invoke() },
-                                            ),
-                                        shape = userBubbleShape,
-                                        color = userBubbleColor,
-                                        border = bubbleBorder,
+                                val blocks = remember(part.text) { StickerTags.blocks(part.text) }
+                                Surface(
+                                    modifier = Modifier
+                                        .animateContentSize()
+                                        .combinedClickable(
+                                            onClick = { onUserMessageClick?.invoke() },
+                                            onLongClick = { onLongPressMessage?.invoke() },
+                                        ),
+                                    shape = userBubbleShape,
+                                    color = userBubbleColor,
+                                    border = bubbleBorder,
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
                                     ) {
-                                        Column(modifier = Modifier.padding(8.dp)) {
-                                            StickerInlineContent(
-                                                text = part.text,
-                                                quickMessages = settings.quickMessages,
-                                            )
-                                        }
-                                    }
-                                } else {
-                                    Surface(
-                                        modifier = Modifier
-                                            .animateContentSize()
-                                            .combinedClickable(
-                                                onClick = { onUserMessageClick?.invoke() },
-                                                onLongClick = { onLongPressMessage?.invoke() },
-                                            ),
-                                        shape = userBubbleShape,
-                                        color = userBubbleColor,
-                                        border = bubbleBorder,
-                                    ) {
-                                        Column(modifier = Modifier.padding(8.dp)) {
-                                            MarkdownBlock(
-                                                content = (if (mixedStickerIds.isNotEmpty()) stripStickerTag(part.text) else part.text).replaceRegexes(
-                                                    assistant = assistant,
-                                                    scope = AssistantAffectScope.USER,
-                                                    visual = true,
-                                                ),
-                                                style = userTextStyle,
-                                                onClickCitation = handleClickCitation
-                                            )
-                                            if (mixedStickerIds.isNotEmpty()) {
-                                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                    mixedStickerIds.forEach { sid ->
-                                                        StickerAppendedImage(
-                                                            stickerId = sid,
+                                        blocks.forEach { block ->
+                                            when (block) {
+                                                is StickerContentBlock.Text -> MarkdownBlock(
+                                                    content = block.text.replaceRegexes(
+                                                        assistant = assistant,
+                                                        scope = AssistantAffectScope.USER,
+                                                        visual = true,
+                                                    ),
+                                                    style = userTextStyle,
+                                                    onClickCitation = handleClickCitation,
+                                                )
+
+                                                is StickerContentBlock.Stickers -> {
+                                                    if (blocks.size == 1) {
+                                                        StickerRunRow(
+                                                            refs = block.refs,
                                                             quickMessages = settings.quickMessages,
-                                                            modifier = Modifier.padding(top = 4.dp),
+                                                            imageSize = 150.dp,
+                                                            scaleMultiple = true,
+                                                        )
+                                                    } else {
+                                                        StickerRunRow(
+                                                            refs = block.refs,
+                                                            quickMessages = settings.quickMessages,
+                                                            imageSize = 100.dp,
+                                                            scaleMultiple = false,
                                                         )
                                                     }
                                                 }
@@ -523,20 +500,38 @@ private fun MessagePartsBlock(
                                 val textAfterVoiceStrip = if (voiceContent != null) VoiceBlockUtils.stripVoiceBlock(part.text) else part.text
                                 // Strip time_reminder tags from display
                                 val textCleanRaw = stripTimeReminder(textAfterVoiceStrip)
-                                // 展示时也做一次「日文行 + 中文译文行」的拆分：
-                                // 已经存在库里的老消息不会再过转换器，不在这里拆就永远没分隔线
-                                val inlineSplit = remember(textCleanRaw) { splitInlineTranslation(textCleanRaw) }
-                                val textClean = inlineSplit.first
-                                val effectiveTranslation = translationText ?: inlineSplit.second
-
-                                // 分条功能已移除：一条消息始终只渲染一条气泡
-                                val splitSetting = settings.displaySetting
+                                // 老消息兜底：只对开启了「译文分离」的助手做行级拆解，
+                                // 避免把正常日/中交替的聊天记录误拆。
+                                val splitFromBody = remember(textCleanRaw, assistant?.enableTranslationSplit) {
+                                    if (assistant?.enableTranslationSplit == true) {
+                                        TranslationLineSplitter.split(textCleanRaw)
+                                    } else {
+                                        null
+                                    }
+                                }
+                                val textClean = splitFromBody?.original ?: textCleanRaw
+                                val effectiveTranslation = when {
+                                    splitFromBody == null -> translationText
+                                    translationText.isNullOrBlank() -> splitFromBody.translation
+                                    else -> "${splitFromBody.translation}\n$translationText"
+                                }
+                                val dividerColor = if (aiBubbleColor.luminance() > 0.5f) {
+                                    Color.Black.copy(alpha = 0.18f)
+                                } else {
+                                    Color.White.copy(alpha = 0.18f)
+                                }
+                                val resolvedTextColor = if (aiTextStyle.color != Color.Unspecified) {
+                                    aiTextStyle.color
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                }
+                                val translationColor = resolvedTextColor.copy(alpha = 0.85f)
 
                                 // Wrap in Column so main bubble renders ABOVE voice bubble
                                 Column {
                                     RenderAiTextSegment(
                                         text = textClean,
-                                        showBubble = splitSetting.showAssistantBubble,
+                                        showBubble = settings.displaySetting.showAssistantBubble,
                                         bubbleShape = aiBubbleShape,
                                         bubbleColor = aiBubbleColor,
                                         bubbleBorder = bubbleBorder,
@@ -545,6 +540,13 @@ private fun MessagePartsBlock(
                                         quickMessages = settings.quickMessages,
                                         handleClickCitation = handleClickCitation,
                                         translation = effectiveTranslation,
+                                        dividerColor = if (settings.displaySetting.showAssistantBubble) {
+                                            dividerColor
+                                        } else {
+                                            Color.Unspecified
+                                        },
+                                        translationColor = translationColor,
+                                        loading = loading,
                                     )
 
                                 // Render voice bubble below the main bubble if voice block exists
@@ -783,11 +785,11 @@ private fun MessagePartsBlock(
 }
 
 /**
- * 渲染单条 AI 文本气泡。
+ * 渲染 AI 文本内容。
  *
- * 多气泡分条时，每一段各调用一次；不分条时整条调用一次。
- * 三种情形与原「整条文本」渲染完全一致，只是把同一套样式跑 N 遍：
- * 纯表情 → 表情气泡；开启气泡样式 → Surface 包裹；未开启 → 裸 Markdown。
+ * 一条消息只画一个气泡，内部按原始顺序渲染文本块/表情包块：
+ * - 文本块用 MarkdownBlock，连续表情包合成一个横排，位置保持在标签原本出现的位置
+ * - 译文固定放在同一气泡内部最下方：原文/表情 → 分隔线 → 译文（小一号、浅一点）
  */
 @Composable
 private fun RenderAiTextSegment(
@@ -801,44 +803,36 @@ private fun RenderAiTextSegment(
     quickMessages: List<QuickMessage>,
     handleClickCitation: (String) -> Unit,
     translation: String? = null,
-    separateTranslationBubble: Boolean = false,
+    dividerColor: Color = Color.Unspecified,
+    translationColor: Color = Color.Unspecified,
+    loading: Boolean = false,
 ) {
-    val isPureSticker = isPureStickerMessage(text)
-    val mixedStickerIds = if (!isPureSticker) extractAllStickerIds(text) else emptyList()
+    val displayText = remember(text, loading) {
+        if (loading) StickerTags.stripIncompleteTail(text) else text
+    }
+    val blocks = remember(displayText) { StickerTags.blocks(displayText) }
+    if (blocks.isEmpty()) return
 
-    if (isPureSticker) {
-        Surface(
-            modifier = Modifier.animateContentSize(),
-            shape = bubbleShape,
-            color = bubbleColor,
-            border = bubbleBorder,
-        ) {
-            Column(modifier = Modifier.padding(8.dp)) {
-                StickerInlineContent(
-                    text = text,
-                    quickMessages = quickMessages,
-                    imageSize = 120.dp,
-                )
-            }
-        }
-        if (!translation.isNullOrBlank()) {
-            if (separateTranslationBubble) {
-                AiTranslationBubble(translation, bubbleShape, bubbleColor, bubbleBorder, textStyle)
-            } else {
-                AiTranslationBubble(translation, bubbleShape, bubbleColor, bubbleBorder, textStyle, asOwnBubble = false)
-            }
-        }
-    } else if (showBubble) {
+    val isPureSticker = blocks.size == 1 && blocks.first() is StickerContentBlock.Stickers
+    val resolvedTranslationColor = if (translationColor != Color.Unspecified) {
+        translationColor
+    } else if (textStyle.color != Color.Unspecified) {
+        textStyle.color.copy(alpha = 0.85f)
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+    }
+    val resolvedDividerColor = if (dividerColor != Color.Unspecified) {
+        dividerColor
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
+    }
+
+    val content: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Surface(
-                modifier = Modifier.animateContentSize(),
-                shape = bubbleShape,
-                color = bubbleColor,
-                border = bubbleBorder,
-            ) {
-                Column(modifier = Modifier.padding(8.dp)) {
-                    MarkdownBlock(
-                        content = (if (mixedStickerIds.isNotEmpty()) stripStickerTag(text) else text).replaceRegexes(
+            blocks.forEach { block ->
+                when (block) {
+                    is StickerContentBlock.Text -> MarkdownBlock(
+                        content = block.text.replaceRegexes(
                             assistant = assistant,
                             scope = AssistantAffectScope.ASSISTANT,
                             visual = true,
@@ -846,190 +840,81 @@ private fun RenderAiTextSegment(
                         style = textStyle,
                         onClickCitation = handleClickCitation,
                     )
+
+                    is StickerContentBlock.Stickers -> StickerRunRow(
+                        refs = block.refs,
+                        quickMessages = quickMessages,
+                        imageSize = if (isPureSticker) 150.dp else 100.dp,
+                        scaleMultiple = isPureSticker,
+                    )
                 }
             }
             if (!translation.isNullOrBlank()) {
-                if (separateTranslationBubble) {
-                    AiTranslationBubble(translation, bubbleShape, bubbleColor, bubbleBorder, textStyle)
-                } else {
-                    AiSegmentTranslation(translation, textStyle)
-                }
+                AiTranslationContent(
+                    translation = translation,
+                    textStyle = textStyle,
+                    dividerColor = resolvedDividerColor,
+                    translationColor = resolvedTranslationColor,
+                )
             }
-            // 表情包单独一个气泡，不挤在文字气泡里
-            if (mixedStickerIds.isNotEmpty()) {
-                AiStickerBubble(mixedStickerIds, bubbleShape, bubbleColor, bubbleBorder, quickMessages)
+        }
+    }
+    if (showBubble) {
+        Surface(
+            modifier = Modifier.animateContentSize(),
+            shape = bubbleShape,
+            color = bubbleColor,
+            border = bubbleBorder,
+        ) {
+            Box(modifier = Modifier.padding(8.dp)) {
+                content()
             }
         }
     } else {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Column {
-                MarkdownBlock(
-                    content = (if (mixedStickerIds.isNotEmpty()) stripStickerTag(text) else text).replaceRegexes(
-                        assistant = assistant,
-                        scope = AssistantAffectScope.ASSISTANT,
-                        visual = true,
-                    ),
-                    onClickCitation = handleClickCitation,
-                    modifier = Modifier.animateContentSize()
-                )
-                if (!translation.isNullOrBlank()) {
-                    if (separateTranslationBubble) {
-                        AiTranslationBubble(translation, bubbleShape, bubbleColor, bubbleBorder, textStyle)
-                    } else {
-                        AiSegmentTranslation(translation, textStyle)
-                    }
-                }
-            }
-            if (mixedStickerIds.isNotEmpty()) {
-                AiStickerBubble(mixedStickerIds, bubbleShape, bubbleColor, bubbleBorder, quickMessages)
-            }
+        Box(modifier = Modifier.animateContentSize()) {
+            content()
         }
     }
 }
 
-/** 表情包独立气泡 */
+/** 气泡内的译文（原文在上，译文在下，一条随气泡底色适配的细线） */
 @Composable
-private fun AiStickerBubble(
-    stickerIds: List<String>,
-    bubbleShape: Shape,
-    bubbleColor: Color,
-    bubbleBorder: BorderStroke?,
-    quickMessages: List<QuickMessage>,
-) {
-    Surface(
-        modifier = Modifier.animateContentSize(),
-        shape = bubbleShape,
-        color = bubbleColor,
-        border = bubbleBorder,
-    ) {
-        Row(
-            modifier = Modifier.padding(8.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            stickerIds.forEach { sid ->
-                StickerAppendedImage(stickerId = sid, quickMessages = quickMessages)
-            }
-        }
-    }
-}
-
-/** 译文自成一条气泡（跟原文分开，可单独长按） */
-@Composable
-private fun AiTranslationBubble(
+private fun AiTranslationContent(
     translation: String,
-    shape: Shape,
-    color: Color,
-    border: BorderStroke?,
     textStyle: TextStyle,
-    asOwnBubble: Boolean = true,
+    dividerColor: Color,
+    translationColor: Color,
 ) {
-    val inner: @Composable () -> Unit = {
-        Column(modifier = if (asOwnBubble) Modifier.padding(8.dp) else Modifier.padding(top = 2.dp)) {
-            MarkdownBlock(
-                content = translation,
-                style = textStyle.copy(
-                    fontSize = textStyle.fontSize * 0.9f,
-                    color = textStyle.color.copy(alpha = 0.85f),
-                ),
-                onClickCitation = {},
-            )
-        }
-    }
-}
-
-/** 气泡内的译文（微信语音转文字式：原文在上，译文在下，一条装饰分隔线） */
-@Composable
-private fun AiSegmentTranslation(translation: String, textStyle: TextStyle) {
-    AiTranslationDivider()
+    AiTranslationDivider(color = dividerColor)
     MarkdownBlock(
         content = translation,
         // 译文字号 0.9em、不透明度 0.85（跟小手机2 的 .bilingual-translation 一致）
         style = textStyle.copy(
             fontSize = textStyle.fontSize * 0.9f,
-            color = textStyle.color.copy(alpha = 0.85f),
+            color = translationColor,
         ),
         onClickCitation = {},
     )
 }
 
 /**
- * 原文与译文之间的装饰分隔线：左端起一枚小圆点，细线一路延到气泡右边。
- * （洛卡 2026-12-12 给的样子，替换掉原来的纯 HorizontalDivider）
+ * 原文与译文之间的装饰分隔线：细线一路延到气泡右边。
+ * 颜色由调用方按气泡底色明暗计算，深色/浅色气泡上都看得见。
  */
 @Composable
-private fun AiTranslationDivider(modifier: Modifier = Modifier) {
+private fun AiTranslationDivider(color: Color, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 6.dp)
             .height(1.dp)
-            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f))
+            .background(color)
     )
-}
-
-/** 单段气泡里附带的表情包（与改造前逐字一致的排版） */
-@Composable
-private fun AiSegmentStickerRow(
-    stickerIds: List<String>,
-    quickMessages: List<QuickMessage>,
-) {
-    if (stickerIds.isEmpty()) return
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        stickerIds.forEach { sid ->
-            StickerAppendedImage(
-                stickerId = sid,
-                quickMessages = quickMessages,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-        }
-    }
 }
 
 // ==================== Inline Sticker Rendering ====================
 
-private val stickerPattern = Regex("""【\s*表情包[:：]\s*(.+?)\s*】""")
-private val sendEmojiPattern = Regex("""\[\[\s*SEND_EMOJI\s*[:：]\s*(.+?)\s*\]\]""")
-
-/** 把 [[SEND_EMOJI: 名字]] 归一化成内部格式【表情包:名字】 */
-private fun normalizeEmojiTags(text: String): String =
-    sendEmojiPattern.replace(text) { "【表情包:${it.groupValues[1].trim()}】" }
 private val timeReminderPattern = Regex("""<time_reminder>[\s\S]*?</time_reminder>\n?""")
-
-/**
- * 检测文本是否为纯表情包消息（一个或多个连续表情包，中间允许空白）。
- */
-private fun extractPureStickerIdFromText(text: String): String? {
-    val normalized = normalizeEmojiTags(text)
-    val ids = extractAllStickerIds(normalized)
-    if (ids.isEmpty()) return null
-    val stripped = stickerPattern.replace(normalized, "").trim()
-    return if (stripped.isEmpty()) ids.first() else null
-}
-
-private fun extractAllStickerIds(text: String): List<String> {
-    return stickerPattern.findAll(normalizeEmojiTags(text)).map { it.groupValues[1] }.toList()
-}
-
-private fun isPureStickerMessage(text: String): Boolean {
-    val normalized = normalizeEmojiTags(text)
-    val ids = extractAllStickerIds(normalized)
-    if (ids.isEmpty()) return false
-    return stickerPattern.replace(normalized, "").trim().isEmpty()
-}
-
-/**
- * 从混合内容中提取表情包ID（如果存在）。
- */
-private fun extractMixedStickerId(text: String): String? {
-    return stickerPattern.find(normalizeEmojiTags(text))?.groupValues?.get(1)
-}
-
-/**
- * 从混合内容中移除表情包标签，返回纯文本部分。
- */
-private fun stripStickerTag(text: String): String {
-    return stickerPattern.replace(normalizeEmojiTags(text), "").trim()
-}
 
 /**
  * Strip <time_reminder>...</time_reminder> tags from display text.
@@ -1039,19 +924,27 @@ private fun stripTimeReminder(text: String): String {
 }
 
 /**
- * 根据表情包ID查找对应的图片来源：
- * 1. 优先查找quickMessages中的localImagePath
- * 2. 其次尝试GitHub stickers仓库的URL
+ * 根据表情包引用查找对应的图片来源：
+ * 1. 优先查找快捷消息里的 localImagePath
+ * 2. 其次使用标签里的自定义 URL（【表情包:名字|URL】）
+ * 3. 其次匹配快捷消息配置的自定义 URL
+ * 4. 最后回退到 GitHub stickers 仓库的 URL
  */
-private fun resolveStickerImageModel(stickerId: String, quickMessages: List<QuickMessage>): Any? {
-    val localMatch = quickMessages.firstOrNull { qm ->
-        qm.localImagePath != null && stickerPattern.containsMatchIn(qm.content) &&
-            (qm.content.contains(stickerId) || qm.title.trim() == stickerId.trim())
+private fun resolveStickerImageModel(ref: StickerRef, quickMessages: List<QuickMessage>): Any? {
+    val matchedQuickMessage = quickMessages.firstOrNull { qm ->
+        qm.title.trim() == ref.id.trim() || StickerTags.allRefs(qm.content).any { it.id == ref.id }
+    } ?: quickMessages.firstOrNull { qm -> qm.content.contains(ref.id) }
+    if (matchedQuickMessage?.localImagePath != null) {
+        return java.io.File(matchedQuickMessage.localImagePath)
     }
-    if (localMatch?.localImagePath != null) {
-        return java.io.File(localMatch.localImagePath)
+    if (!ref.customUrl.isNullOrBlank()) {
+        return ref.customUrl
     }
-    val encoded = java.net.URLEncoder.encode(stickerId, "UTF-8").replace("+", "%20")
+    val customUrlFromQuickMessage = matchedQuickMessage?.let { StickerTags.firstRef(it.content)?.customUrl }
+    if (!customUrlFromQuickMessage.isNullOrBlank()) {
+        return customUrlFromQuickMessage
+    }
+    val encoded = java.net.URLEncoder.encode(ref.id, "UTF-8").replace("+", "%20")
     return "https://raw.githubusercontent.com/K0UN1NMASC0/stickers/main/$encoded.png"
 }
 
@@ -1066,51 +959,53 @@ fun StickerInlineContent(
     modifier: Modifier = Modifier,
     imageSize: androidx.compose.ui.unit.Dp = 150.dp,
 ): Boolean {
-    if (!isPureStickerMessage(text)) return false
-    val stickerIds = extractAllStickerIds(text)
-
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        for (stickerId in stickerIds) {
-            val imageModel = resolveStickerImageModel(stickerId, quickMessages)
-            var useFallbackGif by remember(stickerId) { mutableStateOf(false) }
-            val finalModel = if (useFallbackGif && imageModel is String) {
-                imageModel.replace(".png", ".gif")
-            } else {
-                imageModel
-            }
-            AsyncImage(
-                model = finalModel,
-                contentDescription = stickerId,
-                modifier = modifier
-                    .size(if (stickerIds.size == 1) imageSize else imageSize * 0.8f)
-                    .clip(RoundedCornerShape(12.dp)),
-                contentScale = ContentScale.Fit,
-                onError = {
-                    if (!useFallbackGif && imageModel is String) {
-                        useFallbackGif = true
-                    }
-                },
-            )
-        }
-    }
+    if (!StickerTags.isPureSticker(text)) return false
+    val refs = StickerTags.allRefs(text)
+    if (refs.isEmpty()) return false
+    StickerRunRow(
+        refs = refs,
+        quickMessages = quickMessages,
+        imageSize = imageSize,
+        scaleMultiple = true,
+        modifier = modifier,
+    )
     return true
 }
 
-/**
- * 表情包附带图片渲染（混合内容用）。
- * 在给定的stickerId对应的图片存在时渲染为一张小图。
- */
+/** 连续表情包的横排渲染，供纯表情消息与混合内容共用。 */
 @Composable
-fun StickerAppendedImage(
-    stickerId: String,
+private fun StickerRunRow(
+    refs: List<StickerRef>,
     quickMessages: List<QuickMessage>,
+    imageSize: androidx.compose.ui.unit.Dp,
+    scaleMultiple: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val imageModel = resolveStickerImageModel(stickerId, quickMessages)
+    if (refs.isEmpty()) return
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        refs.forEach { ref ->
+            StickerAppendedImage(
+                stickerRef = ref,
+                quickMessages = quickMessages,
+                imageSize = if (scaleMultiple && refs.size > 1) imageSize * 0.8f else imageSize,
+            )
+        }
+    }
+}
 
-    var useFallbackGif by remember(stickerId) { mutableStateOf(false) }
+/** 单张表情包图片渲染（纯表情与混合内容共用，只由调用方决定尺寸）。 */
+@Composable
+private fun StickerAppendedImage(
+    stickerRef: StickerRef,
+    quickMessages: List<QuickMessage>,
+    modifier: Modifier = Modifier,
+    imageSize: androidx.compose.ui.unit.Dp = 100.dp,
+) {
+    val imageModel = resolveStickerImageModel(stickerRef, quickMessages)
+    var useFallbackGif by remember(stickerRef) { mutableStateOf(false) }
     val finalModel = if (useFallbackGif && imageModel is String) {
         imageModel.replace(".png", ".gif")
     } else {
@@ -1119,9 +1014,9 @@ fun StickerAppendedImage(
 
     AsyncImage(
         model = finalModel,
-        contentDescription = stickerId,
+        contentDescription = stickerRef.id,
         modifier = modifier
-            .size(100.dp)
+            .size(imageSize)
             .clip(RoundedCornerShape(12.dp)),
         contentScale = ContentScale.Fit,
         onError = {
@@ -1130,36 +1025,4 @@ fun StickerAppendedImage(
             }
         },
     )
-}
-
-/** 把「日文原文行（含假名）+ 隔着空行的中文译文行」在展示时拆开（旧消息兜底） */
-private val KANA_ONLY_REGEX = Regex("""[\u3040-\u30ff]""")
-private val HANZI_REGEX = Regex("""[\u4e00-\u9fff]""")
-
-private fun splitInlineTranslation(text: String): Pair<String, String?> {
-    val lines = text.split("\n")
-    var end = lines.lastIndex
-    while (end >= 0 && lines[end].isBlank()) end--
-    if (end < 1) return text to null
-
-    var i = end
-    var firstTranslated = -1
-    while (i >= 0) {
-        val line = lines[i].trim()
-        if (line.isEmpty()) { i--; continue }
-        val isTranslation = HANZI_REGEX.containsMatchIn(line) && !KANA_ONLY_REGEX.containsMatchIn(line)
-        if (isTranslation) { firstTranslated = i; i-- } else break
-    }
-    if (firstTranslated < 0) return text to null
-
-    var prev = firstTranslated - 1
-    while (prev >= 0 && lines[prev].isBlank()) prev--
-    if (prev < 0) return text to null
-    if (!KANA_ONLY_REGEX.containsMatchIn(lines[prev])) return text to null
-
-    val translation = lines.subList(firstTranslated, end + 1)
-        .map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
-    val body = lines.subList(0, prev + 1).joinToString("\n").trimEnd()
-    if (translation.isBlank() || body.isBlank()) return text to null
-    return body to translation
 }

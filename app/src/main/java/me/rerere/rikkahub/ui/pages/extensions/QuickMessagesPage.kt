@@ -64,6 +64,7 @@ import me.rerere.rikkahub.data.model.QuickMessage
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.RikkaConfirmDialog
 import me.rerere.rikkahub.ui.theme.CustomColors
+import me.rerere.rikkahub.utils.StickerTags
 import me.rerere.rikkahub.utils.plus
 import org.koin.androidx.compose.koinViewModel
 import java.io.File
@@ -303,6 +304,7 @@ private fun QuickMessageTile(
 private fun normalizeStickerContent(rawContent: String, rawTitle: String): String {
     val content = rawContent.trim()
     val title = rawTitle.trim()
+    if (StickerTags.hasSticker(content)) return StickerTags.normalize(content)
     if (content.contains("表情包")) return content
     if (content.isEmpty()) return if (title.isEmpty()) "" else "【表情包:$title】"
     return if (content.startsWith("http://", true) || content.startsWith("https://", true)) {

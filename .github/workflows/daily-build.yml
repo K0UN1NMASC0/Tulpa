@@ -109,7 +109,8 @@ jobs:
       - name: Run unit tests
         run: |
           ./gradlew :app:testDebugUnitTest --no-configuration-cache \
-            --tests "me.rerere.rikkahub.utils.BubbleSplitTest" \
+            --tests "me.rerere.rikkahub.utils.StickerTagsTest" \
+            --tests "me.rerere.rikkahub.utils.TranslationLineSplitterTest" \
             --tests "me.rerere.rikkahub.utils.ConversationMemoryTest" \
             --tests "me.rerere.rikkahub.data.ai.tools.ToolDeferralTest"
 

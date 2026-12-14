@@ -126,6 +126,7 @@ import me.rerere.rikkahub.ui.context.LocalASRState
 import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.hooks.ChatInputState
+import me.rerere.rikkahub.utils.StickerTags
 import me.rerere.rikkahub.utils.SoundEffectPlayer
 import org.koin.compose.koinInject
 import kotlin.time.Duration.Companion.seconds
@@ -711,10 +712,8 @@ private fun QuickMessageButton(
             quickMessages = quickMessages,
             onSelect = { quickMessage ->
                 // 不管库里存的是什么形态（半角括号 / 带 URL / 全角括号），
-                // 发出去一律统一成 AI 侧同款：【表情包:ID】
-                val content = quickMessage.content
-                val info = extractStickerInfo(content)
-                val cleanContent = if (info != null) "【表情包:${info.id}】" else content
+                // 发出去一律统一成【表情包:ID】，同时保留 title|URL 里的自定义图片地址。
+                val cleanContent = StickerTags.normalize(quickMessage.content)
                 state.appendText(cleanContent)
                 showPanel = false
             },
@@ -810,7 +809,7 @@ private fun StickerPanel(
             }
             items(quickMessages.size) { index ->
                 val qm = quickMessages[index]
-                val stickerInfo = extractStickerInfo(qm.content)
+                val stickerInfo = StickerTags.firstRef(qm.content)
                 val hasLocalImage = qm.localImagePath != null
 
                 Surface(
@@ -860,40 +859,6 @@ private fun StickerPanel(
                 }
             }
         }
-    }
-}
-
-private val stickerPattern = Regex("""【\s*表情包[:：]\s*(.+?)\s*】""")
-private val LEGACY_STICKER_PATTERN = Regex("""[(（]\s*表情包[:：]\s*(.+?)\s*[)）]""")
-private val sendEmojiPattern = Regex("""\[\[\s*SEND_EMOJI\s*[:：]\s*(.+?)\s*\]\]""")
-
-private fun normalizeEmojiTags(text: String): String =
-    sendEmojiPattern.replace(text) { "【表情包:${it.groupValues[1].trim()}】" }
-
-/**
- * 从快捷消息 content 中解析表情包信息。
- * 支持两种格式：
- *   (表情包:ID)        → 从 GitHub stickers 仓库加载
- *   (表情包:ID|URL)    → 直接使用用户提供的图片 URL
- */
-private data class StickerInfo(
-    val id: String,
-    val customUrl: String? = null,
-)
-
-private fun extractStickerInfo(content: String): StickerInfo? {
-    val normalized = normalizeEmojiTags(content)
-    val raw = stickerPattern.find(normalized)?.groupValues?.get(1)
-        ?: LEGACY_STICKER_PATTERN.find(normalized)?.groupValues?.get(1)
-        ?: return null
-    val pipeIndex = raw.indexOf('|')
-    return if (pipeIndex > 0 && raw.substring(pipeIndex + 1).startsWith("http")) {
-        StickerInfo(
-            id = raw.substring(0, pipeIndex).trim(),
-            customUrl = raw.substring(pipeIndex + 1).trim(),
-        )
-    } else {
-        StickerInfo(id = raw)
     }
 }
 

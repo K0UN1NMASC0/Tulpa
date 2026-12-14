@@ -3,6 +3,7 @@ package me.rerere.rikkahub.data.ai.transformers
 import me.rerere.ai.core.MessageRole
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
+import me.rerere.rikkahub.utils.TranslationLineSplitter
 
 /**
  * 翻译分离 Transformer
@@ -13,6 +14,7 @@ import me.rerere.ai.ui.UIMessagePart
  *
  * 支持的格式：
  *   「中文翻译内容」  （全角方括号包裹的中文行）
+ *   日文行后紧跟的中文行（支持日/中交替的多段排版）
  *
  * 仅在 Assistant.enableTranslationSplit = true 时生效。
  */
@@ -40,42 +42,10 @@ object TranslationSplitTransformer : OutputMessageTransformer {
         }
     }
 
-    // 日文原文行 + 中文译文行（无括号）的情形
-    private val KANA_REGEX = Regex("""[\u3040-\u30ff]""")
-
     private fun splitPlainLineTranslation(message: UIMessage, fullText: String): UIMessage {
-        val lines = fullText.split("\n").toMutableList()
-        // 从尾部往前扫：跳过空行，把连续的纯中文行当译文
-        var idx = lines.lastIndex
-        val padded = run {
-            val out = lines.toMutableList()
-            while (out.isNotEmpty() && out.last().isBlank()) out.removeAt(out.lastIndex)
-            out
-        }
-        if (padded.size < 2) return message
-
-        var endIdx = padded.size - 1
-        var startIdx = -1
-        var i = endIdx
-        while (i >= 0) {
-            val line = padded[i].trim()
-            if (line.isEmpty()) { i--; continue }
-            val chineseOnly = CHINESE_CHAR_REGEX.containsMatchIn(line) && !KANA_REGEX.containsMatchIn(line)
-            if (chineseOnly) { startIdx = i; i-- } else break
-        }
-        if (startIdx < 0) return message
-
-        // 译文上面必须是含假名的日文行（中间可以隔空行）
-        var prev = startIdx - 1
-        while (prev >= 0 && padded[prev].isBlank()) prev--
-        if (prev < 0) return message
-        if (!KANA_REGEX.containsMatchIn(padded[prev])) return message
-
-        val translationText = padded.subList(startIdx, padded.size)
-            .map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
-        val cleanedLines = padded.subList(0, startIdx)
-            .map { it.trimEnd() }
-        val cleaned = cleanedLines.joinToString("\n").trim()
+        val split = TranslationLineSplitter.split(fullText) ?: return message
+        val cleaned = split.original
+        val translationText = split.translation
         if (cleaned.isBlank() || translationText.isBlank()) return message
 
         val newParts = message.parts.filterNot { it is UIMessagePart.Text }.toMutableList()
@@ -123,6 +93,15 @@ object TranslationSplitTransformer : OutputMessageTransformer {
 
         if (cleanedText.isBlank()) return message
 
+        // 括号格式之外可能还有未加括号的交替译文行，一并提取
+        val plainSplit = TranslationLineSplitter.split(cleanedText)
+        val finalCleanedText = plainSplit?.original ?: cleanedText
+        val finalTranslationText = if (plainSplit != null) {
+            "$translationText\n${plainSplit.translation}"
+        } else {
+            translationText
+        }
+
         // 重建 parts：替换第一个 Text part，保留其他非文本 parts
         val newParts = message.parts.toMutableList()
         val firstTextIdx = newParts.indexOfFirst { it is UIMessagePart.Text }
@@ -130,12 +109,12 @@ object TranslationSplitTransformer : OutputMessageTransformer {
             // 移除所有 Text parts
             newParts.removeAll { it is UIMessagePart.Text }
             // 在原位置插入清理后的文本
-            newParts.add(firstTextIdx, UIMessagePart.Text(cleanedText))
+            newParts.add(firstTextIdx, UIMessagePart.Text(finalCleanedText))
         }
 
         return message.copy(
             parts = newParts,
-            translation = translationText
+            translation = finalTranslationText
         )
     }
 }
