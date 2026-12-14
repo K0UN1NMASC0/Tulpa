@@ -912,10 +912,6 @@ private fun StickerThumbnail(
     }
 }
 
-private fun extractStickerId(content: String): String? {
-    return extractStickerInfo(content)?.id
-}
-
 private fun stickerUrl(id: String): String {
     val encoded = java.net.URLEncoder.encode(id, "UTF-8").replace("+", "%20")
     return "https://raw.githubusercontent.com/K0UN1NMASC0/stickers/main/$encoded.png"
