@@ -397,7 +397,7 @@ class ProactiveMessageWorker(
             conversationRepository.insertConversation(newConv)
         }
 
-        val pending = ProactivePending(
+        val newPending = ProactivePending(
             messageId = messageId.toString(),
             conversationId = convId.toString(),
             assistantId = assistant.id.toString(),
@@ -406,8 +406,8 @@ class ProactiveMessageWorker(
             createdAt = now,
             slot = slot,
         )
-        store.savePending(pending)
-        when (reconcilePending(store, pending, assistant, now)) {
+        store.savePending(newPending)
+        when (reconcilePending(store, newPending, assistant, now)) {
             PendingOutcome.WAIT -> Log.d(TAG, "Proactive message committed, waiting for next reconciliation")
             PendingOutcome.RECONCILED -> Log.d(TAG, "Proactive message delivered: ${replyText.take(50)}")
             PendingOutcome.DROPPED -> Log.w(TAG, "Proactive message could not be reconciled")
