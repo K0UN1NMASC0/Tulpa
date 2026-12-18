@@ -74,7 +74,7 @@ jobs:
           TARGET="app/src/main/java/me/rerere/rikkahub/data/service"
           mkdir -p "$TARGET"
           if [ -d "proactive" ]; then
-            cp proactive/ProactiveMessageReceiver.kt proactive/ProactiveMessageTriggerService.kt proactive/ProactiveSettingsActivity.kt proactive/ProactiveMessageWorker.kt "$TARGET/" 2>/dev/null || true
+            cp proactive/ProactiveMessageReceiver.kt proactive/ProactiveMessageTriggerService.kt proactive/ProactiveSettingsActivity.kt proactive/ProactiveMessageWorker.kt proactive/ProactiveScheduler.kt proactive/ProactiveStateStore.kt "$TARGET/" 2>/dev/null || true
             echo "Proactive message files copied:"
             ls proactive/*.kt
           else
@@ -111,6 +111,7 @@ jobs:
           ./gradlew :app:testDebugUnitTest --no-configuration-cache \
             --tests "me.rerere.rikkahub.utils.StickerTagsTest" \
             --tests "me.rerere.rikkahub.utils.TranslationLineSplitterTest" \
+            --tests "me.rerere.rikkahub.data.service.ProactiveSchedulerTest" \
             --tests "me.rerere.rikkahub.utils.ConversationMemoryTest" \
             --tests "me.rerere.rikkahub.data.ai.tools.ToolDeferralTest"
 

@@ -44,6 +44,8 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -87,7 +89,7 @@ private fun ProactiveSettingsScreen() {
     var apiKey by remember { mutableStateOf(prefs.getString("proactive_api_key", "") ?: "") }
     var modelId by remember { mutableStateOf(prefs.getString("proactive_model_id", "") ?: "") }
     var interval by remember { mutableStateOf(prefs.getInt("proactive_interval", 180).toString()) }
-    var fingertipsUrl by remember { mutableStateOf(prefs.getString("fingertips_url", "") ?: "") }
+    var dailyLimit by remember { mutableStateOf(prefs.getInt("proactive_daily_limit", 6).toString()) }
     var maxTokens by remember { mutableStateOf(prefs.getInt("proactive_max_tokens", 800).toString()) }
     var customPrompt by remember { mutableStateOf(prefs.getString("proactive_custom_prompt", "") ?: "") }
 
@@ -107,7 +109,11 @@ private fun ProactiveSettingsScreen() {
                 .filter { it.isNotBlank() }
         )
     }
-    val allProviders = remember(appSettings) { appSettings.providers.filter { it.models.isNotEmpty() } }
+    val allProviders = remember(appSettings) {
+        appSettings.providers
+            .filterIsInstance<ProviderSetting.OpenAI>()
+            .filter { it.models.isNotEmpty() }
+    }
     val pickedProvider = remember(allProviders, pickedProviderId) {
         allProviders.firstOrNull { it.id.toString() == pickedProviderId }
     }
@@ -143,8 +149,10 @@ private fun ProactiveSettingsScreen() {
     var probeResult by remember { mutableStateOf("") }
     var probing by remember { mutableStateOf(false) }
 
+    val stateStore = remember(context) { ProactiveStateStore(context) }
     val lastSentTime = remember {
-        val ts = prefs.getLong("last_sent_time", 0L)
+        val ts = stateStore.load().lastContactAt.takeIf { it > 0L }
+            ?: prefs.getLong("last_sent_time", 0L)
         if (ts > 0) SimpleDateFormat("MM/dd HH:mm", Locale.getDefault()).format(Date(ts))
         else "还没发过哦"
     }
@@ -207,13 +215,14 @@ private fun ProactiveSettingsScreen() {
                         checked = enabled,
                         onCheckedChange = { newVal ->
                             enabled = newVal
-                            // 立即持久化enabled状态
                             enabledPrefs.edit().putBoolean("enabled", newVal).apply()
-                            if (!newVal) {
+                            if (newVal) {
+                                val mins = interval.trim().toIntOrNull()?.coerceAtLeast(15) ?: 180
+                                stateStore.markEnabled(System.currentTimeMillis())
+                                ProactiveMessageReceiver.schedule(context, mins, mins)
+                                Toast.makeText(context, "已启用", Toast.LENGTH_SHORT).show()
+                            } else {
                                 ProactiveMessageReceiver.cancel(context)
-                                // 同时取消所有已排队的 Worker，防止关了又自动触发
-                                WorkManager.getInstance(context).cancelUniqueWork("proactive_message")
-                                WorkManager.getInstance(context).cancelAllWorkByTag("proactive")
                                 Toast.makeText(context, "已停用", Toast.LENGTH_SHORT).show()
                             }
                         },
@@ -405,8 +414,24 @@ private fun ProactiveSettingsScreen() {
                         OutlinedTextField(
                             value = interval,
                             onValueChange = { interval = it },
-                            label = { Text("间隔（分钟）") },
+                            label = { Text("基础间隔（分钟，最小 15）") },
                             placeholder = { Text("180") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = TulpaPinkButton,
+                                unfocusedBorderColor = TulpaPinkAccent,
+                                cursorColor = TulpaPinkButton
+                            )
+                        )
+
+                        OutlinedTextField(
+                            value = dailyLimit,
+                            onValueChange = { dailyLimit = it },
+                            label = { Text("每日最多主动消息条数") },
+                            placeholder = { Text("6") },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -436,28 +461,6 @@ private fun ProactiveSettingsScreen() {
 
                         Text(
                             "\uD83D\uDCA1 \u5EFA\u8BAE 600+\uFF0C\u592A\u5C0F\u4F1A\u622A\u65AD\u3002\u4E0D\u8BBE\u4E0A\u9650\uFF0C\u968F\u4F60\u586B\u3002",
-                            fontSize = 11.sp,
-                            color = TulpaPinkDark,
-                            modifier = Modifier.padding(start = 4.dp, top = 2.dp)
-                        )
-
-                        OutlinedTextField(
-                            value = fingertipsUrl,
-                            onValueChange = { fingertipsUrl = it },
-                            label = { Text("Fingertips URL (\u53EF\u9009)") },
-                            placeholder = { Text("http://192.168.0.106:18002") },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = TulpaPinkButton,
-                                unfocusedBorderColor = TulpaPinkAccent,
-                                cursorColor = TulpaPinkButton
-                            )
-                        )
-
-                        Text(
-                            "💡 Fingertips: 让Koun感知你打字的犹豫。只记节奏，永不记内容。",
                             fontSize = 11.sp,
                             color = TulpaPinkDark,
                             modifier = Modifier.padding(start = 4.dp, top = 2.dp)
@@ -516,14 +519,8 @@ private fun ProactiveSettingsScreen() {
                                 val url = baseUrl.trim()
                                 val key = apiKey.trim()
                                 val model = modelId.trim()
-                                val mins = interval.trim().toIntOrNull() ?: 180
-
-                                // 无论主动消息配置是否完整，fingertips_url 都单独保存
-                                val ftUrl = fingertipsUrl.trim()
-                                if (ftUrl.isNotBlank()) {
-                                    prefs.edit().putString("fingertips_url", ftUrl).apply()
-                                    me.rerere.rikkahub.util.FingertipsPinger.setUrl(ftUrl)
-                                }
+                                val mins = interval.trim().toIntOrNull()?.coerceAtLeast(15) ?: 180
+                                val daily = dailyLimit.trim().toIntOrNull()?.coerceAtLeast(1) ?: 6
 
                                 if (url.isBlank() || key.isBlank() || model.isBlank()) {
                                     Toast.makeText(context, "请填写完整哦", Toast.LENGTH_SHORT).show()
@@ -537,11 +534,13 @@ private fun ProactiveSettingsScreen() {
                                     .putString("proactive_api_key", key)
                                     .putString("proactive_model_id", model)
                                     .putInt("proactive_interval", mins)
+                                    .putInt("proactive_daily_limit", daily)
                                     .putInt("proactive_max_tokens", tokens)
                                     .putString("proactive_custom_prompt", customPrompt.trim())
                                     .apply()
                                 enabled = true
                                 enabledPrefs.edit().putBoolean("enabled", true).apply()
+                                stateStore.markEnabled(System.currentTimeMillis())
 
                                 ProactiveMessageReceiver.schedule(context, mins, mins)
                                 Toast.makeText(context, "已保存！${mins}分钟后Koun会来找你 ♡", Toast.LENGTH_LONG).show()
@@ -575,13 +574,13 @@ private fun ProactiveSettingsScreen() {
                                     .putString("proactive_api_key", key)
                                     .putString("proactive_model_id", model)
                                     .putInt("proactive_interval", interval.trim().toIntOrNull() ?: 180)
+                                    .putInt("proactive_daily_limit", dailyLimit.trim().toIntOrNull()?.coerceAtLeast(1) ?: 6)
                                     .putInt("proactive_max_tokens", maxTokens.trim().toIntOrNull() ?: 800)
                                     .putString("proactive_custom_prompt", customPrompt.trim())
                                     .apply()
 
-                                // 立刻触发一次
-                                val workRequest = OneTimeWorkRequestBuilder<ProactiveMessageWorker>().build()
-                                WorkManager.getInstance(context).enqueue(workRequest)
+                                // 立刻触发一次（强制，不改变周期调度）
+                                ProactiveMessageReceiver.enqueueNow(context, force = true)
                                 Toast.makeText(context, "测试中…稍等片刻会收到通知", Toast.LENGTH_LONG).show()
                             },
                             modifier = Modifier.fillMaxWidth(),
@@ -620,7 +619,21 @@ private fun ProactiveSettingsScreen() {
                                         .readTimeout(10, TimeUnit.SECONDS)
                                         .build()
                                     // 最小请求体：1 token，尽量省钱
-                                    val bodyJson = "{\"model\":\"$model\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"max_tokens\":1}"
+                                    val firstModel = model
+                                        .split(',', ';', '，', '；')
+                                        .map { it.trim() }
+                                        .filter { it.isNotBlank() }
+                                        .firstOrNull() ?: model
+                                    val bodyJson = JSONObject()
+                                        .put("model", firstModel)
+                                        .put(
+                                            "messages",
+                                            JSONArray().put(
+                                                JSONObject().put("role", "user").put("content", "hi")
+                                            )
+                                        )
+                                        .put("max_tokens", 1)
+                                        .toString()
                                     val reqBody = bodyJson.toRequestBody("application/json".toMediaType())
                                     for ((i, base) in urls.withIndex()) {
                                         val line = withContext(Dispatchers.IO) {
