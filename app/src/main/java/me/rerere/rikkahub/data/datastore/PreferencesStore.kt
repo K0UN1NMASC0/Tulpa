@@ -609,6 +609,8 @@ enum class GlassStyle {
 data class DisplaySetting(
     val userAvatar: Avatar = Avatar.Dummy,
     val userNickname: String = "",
+    /** 侧栏头像卡片的自定义背景图片（本地 URI，空字符串表示使用默认样式） */
+    val drawerProfileImage: String = "",
     val useAppIconStyleLoadingIndicator: Boolean = true,
     val showUserAvatar: Boolean = true,
     val showAssistantBubble: Boolean = false,

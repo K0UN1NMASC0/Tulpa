@@ -2,6 +2,9 @@ package me.rerere.rikkahub.ui.pages.chat
 
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.rotate
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
@@ -83,7 +86,10 @@ import me.rerere.rikkahub.R
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
 import me.rerere.rikkahub.data.datastore.getCurrentAssistant
+import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.data.model.Avatar
 import androidx.compose.foundation.layout.height
 import me.rerere.ai.core.MessageRole
@@ -131,6 +137,26 @@ fun ChatDrawerContent(
     val toaster = LocalToaster.current
     val isPlayStore = rememberIsPlayStoreVersion()
     val repo = koinInject<ConversationRepository>()
+    val filesManager: FilesManager = koinInject()
+
+    val profileImagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            val savedUri = filesManager.createChatFilesByContents(listOf(uri)).firstOrNull()
+            if (savedUri != null) {
+                vm.updateSettings(
+                    settings.copy(
+                        displaySetting = settings.displaySetting.copy(
+                            drawerProfileImage = savedUri.toString()
+                        )
+                    )
+                )
+            } else {
+                toaster.show("背景图片保存失败", type = ToastType.Warning)
+            }
+        }
+    }
 
     val activity = context as ComponentActivity
     val drawerVm: ChatDrawerVM = koinViewModel(viewModelStoreOwner = activity)
@@ -235,6 +261,12 @@ fun ChatDrawerContent(
                 todayCount = todayAiCount,
                 anniversaryDate = settings.anniversaryDate,
                 onAnniversarySet = { date -> vm.updateSettings(settings.copy(anniversaryDate = date)) },
+                profileImage = settings.displaySetting.drawerProfileImage,
+                onPickProfileImage = {
+                    profileImagePicker.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                },
                 showUserAvatarEditBadge = false,
             )
 
@@ -923,23 +955,21 @@ private fun AnniversaryRow(
     }
     Row(
         modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp)
             .clip(MaterialTheme.shapes.medium)
             .clickable { showDialog = true }
-            .padding(vertical = 6.dp),
+            .padding(horizontal = 6.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Icon(
-            imageVector = HugeIcons.InLove,
+            painter = painterResource(R.drawable.ic_heart),
             contentDescription = null,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(13.dp),
             tint = MaterialTheme.colorScheme.primary,
         )
         Text(
             text = if (days != null && days > 0) "与你相遇第 $days 天" else "点此设置相遇纪念日",
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
         )
     }
@@ -1050,25 +1080,42 @@ private fun DrawerProfileCard(
     todayCount: Int,
     anniversaryDate: String,
     onAnniversarySet: (String) -> Unit,
+    profileImage: String,
+    onPickProfileImage: () -> Unit,
     showUserAvatarEditBadge: Boolean = true,
 ) {
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth().offset(y = (-6).dp)) {
-        val plateWidth = maxWidth * 0.70f
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+    ) {
+        val plateWidth = maxWidth * 0.60f
         val plateHeight = plateWidth / PLATE_ASPECT
-        val avatarSize = plateWidth * 0.37f
-        // 左上角的「纸签」打底：从盘子后面露出的一角，不做文字
+        val avatarSize = plateWidth * 0.26f
+        // 卡片背后的圆角长方形背景，点击可替换自定义图片
         Box(
             modifier = Modifier
                 .align(Alignment.Center)
-                .offset(x = -plateWidth * 0.40f, y = -plateHeight * 0.36f)
-                .rotate(-4f)
-                .width(plateWidth * 0.34f)
-                .height(plateHeight * 0.13f)
-                .shadow(3.dp, RoundedCornerShape(7.dp), clip = false)
-                .clip(RoundedCornerShape(7.dp))
-                .background(Color(0xFFFFF7F4))
-                .border(1.dp, Color(0xFFF3DED6), RoundedCornerShape(7.dp)),
-        )
+                .width(plateWidth + 28.dp)
+                .height(plateHeight + 24.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .clickable(onClick = onPickProfileImage)
+                .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f))
+        ) {
+            if (profileImage.isNotBlank()) {
+                AsyncImage(
+                    model = profileImage,
+                    contentDescription = "自定义背景图片",
+                    modifier = Modifier.matchParentSize(),
+                    contentScale = ContentScale.Crop,
+                )
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(Color.Black.copy(alpha = 0.12f))
+                )
+            }
+        }
         Box(
             modifier = Modifier
                 .align(Alignment.Center)
@@ -1081,46 +1128,45 @@ private fun DrawerProfileCard(
                 modifier = Modifier.matchParentSize(),
                 contentScale = ContentScale.FillBounds,
             )
-            // 两个头像并排相切，坐在盘子内沿偏上的位置
-            Row(
+            Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .offset(y = plateHeight * 0.09f),
-                horizontalArrangement = Arrangement.spacedBy(0.dp),
+                    .padding(horizontal = 12.dp)
+                    .padding(top = plateHeight * 0.04f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(0.dp),
             ) {
-                UIAvatar(
+                // 两个头像并排相切，坐在盘子内沿偏上的位置
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(0.dp),
+                ) {
+                    UIAvatar(
                         name = assistantName,
                         value = assistantAvatar,
                         onClick = onEditAssistant,
                         modifier = Modifier.size(avatarSize),
                     )
-                UIAvatar(
-                    name = userName,
-                    value = userAvatar,
-                    onUpdate = onUpdateUserAvatar,
-                    showEditIndicator = showUserAvatarEditBadge,
-                    modifier = Modifier.size(avatarSize),
-                )
-            }
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(horizontal = 16.dp)
-                    .padding(bottom = plateHeight * 0.10f),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(1.dp),
-            ) {
+                    UIAvatar(
+                        name = userName,
+                        value = userAvatar,
+                        onUpdate = onUpdateUserAvatar,
+                        showEditIndicator = showUserAvatarEditBadge,
+                        modifier = Modifier.size(avatarSize),
+                    )
+                }
+                Spacer(Modifier.height(plateHeight * 0.035f))
                 Row(
                     modifier = Modifier
                         .clip(MaterialTheme.shapes.small)
                         .clickable { onEditNickname() }
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                        .padding(horizontal = 6.dp, vertical = 1.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
                         text = "$assistantName · $userName",
                         style = MaterialTheme.typography.labelMedium,
+                        lineHeight = 16.sp,
                         color = PlateTextStrong,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1130,6 +1176,7 @@ private fun DrawerProfileCard(
                 Text(
                     text = if (todayCount > 0) "今天聊了 $todayCount 句" else "今天还没说话",
                     style = MaterialTheme.typography.labelSmall,
+                    lineHeight = 14.sp,
                     color = PlateTextWeak,
                 )
                 AnniversaryRow(
