@@ -245,6 +245,7 @@ fun ChatInput(
                         if (isBlur) Modifier.hazeEffect(
                             state = hazeState
                         ) {
+                            forceInvalidateOnPreDraw = true
                             blurEffect {
                                 style = inputHazeStyle
                                 blurRadius = if (isLiquid) liquidBlur else frostedBlur

@@ -1,12 +1,12 @@
 package me.rerere.rikkahub.ui.components.ai
 
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -25,7 +25,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -40,8 +39,8 @@ import kotlin.random.Random
 /**
  * 输入框上沿探头的小宠物（KK 棕兔）。
  *
- * 默认只露头肩，脚踩在输入框上沿，不占布局高度；点一下展开看全只，再点一下收起。
- * 两帧素材交叉淡入眨眼，呼吸缩放从底部起，点按时轻轻弹一下。
+ * 默认露出整张脸和头肩，脚踩在输入框上沿，不占布局高度；点一下展开看全只，再点一下收起。
+ * 睁眼帧常驻、闭眼帧叠加淡入淡出眨眼（避免交叉淡入透出底色），呼吸缩放从底部起，点按时轻轻弹一下。
  */
 @Composable
 fun InputPet(
@@ -57,7 +56,7 @@ fun InputPet(
         label = "input_pet_width",
     )
     val height by animateDpAsState(
-        targetValue = if (expanded) 164.dp else 56.dp,
+        targetValue = if (expanded) 164.dp else 68.dp,
         animationSpec = tween(durationMillis = 220),
         label = "input_pet_height",
     )
@@ -80,6 +79,11 @@ fun InputPet(
         ),
         label = "input_pet_breath_scale",
     )
+    val blinkAlpha by animateFloatAsState(
+        targetValue = if (eyesClosed) 1f else 0f,
+        animationSpec = tween(durationMillis = 70),
+        label = "input_pet_blink",
+    )
 
     val bounce = remember { Animatable(1f) }
     LaunchedEffect(bounceCount) {
@@ -101,7 +105,6 @@ fun InputPet(
     Box(
         modifier = modifier
             .size(width = width, height = height)
-            .clipToBounds()
             .graphicsLayer {
                 val scale = breath.value * bounce.value
                 scaleX = scale
@@ -117,20 +120,21 @@ fun InputPet(
                 expanded = !expanded
             }
     ) {
-        Crossfade(
-            targetState = eyesClosed,
-            animationSpec = tween(durationMillis = 110),
-            label = "input_pet_blink",
-        ) { closed ->
-            Image(
-                painter = painterResource(
-                    if (closed) R.drawable.pet_kk_closed else R.drawable.pet_kk_open
-                ),
-                contentDescription = if (expanded) "收起小宠物" else "展开小宠物",
-                contentScale = if (expanded) ContentScale.Fit else ContentScale.Crop,
-                alignment = if (expanded) Alignment.BottomCenter else Alignment.TopCenter,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
+        Image(
+            painter = painterResource(R.drawable.pet_kk_open),
+            contentDescription = if (expanded) "收起小宠物" else "展开小宠物",
+            contentScale = if (expanded) ContentScale.Fit else ContentScale.Crop,
+            alignment = if (expanded) Alignment.BottomCenter else Alignment.TopCenter,
+            modifier = Modifier.fillMaxSize(),
+        )
+        Image(
+            painter = painterResource(R.drawable.pet_kk_closed),
+            contentDescription = null,
+            contentScale = if (expanded) ContentScale.Fit else ContentScale.Crop,
+            alignment = if (expanded) Alignment.BottomCenter else Alignment.TopCenter,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = blinkAlpha },
+        )
     }
 }

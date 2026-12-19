@@ -309,7 +309,7 @@ private fun ChatListNormal(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier
                     .fillMaxSize()
-                    .hazeSource(state = hazeState)
+                    .hazeSource(state = hazeState, zIndex = 1f)
                     .padding(top = innerPadding.calculateTopPadding()),
             ) {
             itemsIndexed(
@@ -618,7 +618,7 @@ private fun ChatListPreview(
         modifier = Modifier
             .padding(top = innerPadding.calculateTopPadding())
             .fillMaxSize()
-            .hazeSource(state = hazeState),
+            .hazeSource(state = hazeState, zIndex = 1f),
     ) {
         // 搜索框
         OutlinedTextField(
