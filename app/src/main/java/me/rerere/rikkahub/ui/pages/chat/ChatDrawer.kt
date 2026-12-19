@@ -1110,7 +1110,7 @@ private fun DrawerProfileCard(
         val cardHeight = cardWidth / PROFILE_CARD_ASPECT
         val plateWidth = cardWidth * 0.66f
         val plateHeight = plateWidth / PLATE_ASPECT
-        val avatarSize = plateWidth * 0.36f
+        val avatarSize = plateWidth * 0.40f
         // 卡片背后的圆角长方形背景，点击可替换自定义图片
         Box(
             modifier = Modifier
@@ -1148,7 +1148,7 @@ private fun DrawerProfileCard(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(horizontal = 12.dp)
-                    .padding(top = plateHeight * 0.03f),
+                    .padding(top = plateHeight * 0.055f),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(0.dp),
             ) {

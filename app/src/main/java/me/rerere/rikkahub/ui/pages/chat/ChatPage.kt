@@ -132,6 +132,7 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
     }
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    var petDragging by remember { mutableStateOf(false) }
     val softwareKeyboardController = LocalSoftwareKeyboardController.current
 
     // Handle back press when drawer is open
@@ -233,6 +234,8 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
                     errors = errors,
                     onDismissError = { vm.dismissError(it) },
                     onClearAllErrors = { vm.clearAllErrors() },
+                    petDragging = petDragging,
+                    onPetDraggingChange = { petDragging = it },
                 )
             }
         }
@@ -240,6 +243,7 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
         else -> {
             ModalNavigationDrawer(
                 drawerState = drawerState,
+                gesturesEnabled = !petDragging,
                 drawerContent = {
                     ChatDrawerContent(
                         navController = navController,
@@ -265,6 +269,8 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
                     errors = errors,
                     onDismissError = { vm.dismissError(it) },
                     onClearAllErrors = { vm.clearAllErrors() },
+                    petDragging = petDragging,
+                    onPetDraggingChange = { petDragging = it },
                 )
             }
             BackHandler(drawerState.isOpen) {
@@ -291,6 +297,8 @@ private fun ChatPageContent(
     errors: List<ChatError>,
     onDismissError: (Uuid) -> Unit,
     onClearAllErrors: () -> Unit,
+    petDragging: Boolean = false,
+    onPetDraggingChange: (Boolean) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val toaster = LocalToaster.current
@@ -505,14 +513,7 @@ private fun ChatPageContent(
                     topInset = innerPadding.calculateTopPadding(),
                     bottomInset = innerPadding.calculateBottomPadding(),
                     hazeState = hazeState,
-                    petType = setting.displaySetting.inputPetType,
-                    onPetTypeChange = { type ->
-                        vm.updateSettings(
-                            setting.copy(
-                                displaySetting = setting.displaySetting.copy(inputPetType = type)
-                            )
-                        )
-                    },
+                    onDraggingChange = onPetDraggingChange,
                 )
             }
         }

@@ -11,8 +11,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -20,34 +18,38 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -68,32 +70,26 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
 
-private val CollapsedWidth = 58.dp
+private val CollapsedWidth = 112.dp
 private val CollapsedHeight = 86.dp
-private val ExpandedWidth = 132.dp
+private val ExpandedWidth = 212.dp
 private val ExpandedHeight = 164.dp
 
 private enum class PetKind(
-    val key: String,
-    val label: String,
     val openRes: Int,
     val closedRes: Int,
+    val aspectRatio: Float,
 ) {
-    KK("kk", "KK", R.drawable.pet_kk_open, R.drawable.pet_kk_closed),
-    LUOKA("luoka", "洛卡", R.drawable.pet_luoka_open, R.drawable.pet_luoka_closed);
-
-    companion object {
-        fun fromKey(key: String): PetKind = values().firstOrNull { it.key == key } ?: KK
-    }
+    KK(R.drawable.pet_kk_open, R.drawable.pet_kk_closed, 573f / 845f),
+    LUOKA(R.drawable.pet_luoka_open, R.drawable.pet_luoka_closed, 540f / 883f),
 }
 
 /**
- * 输入框上沿的桌宠（KK 棕兔 / 洛卡粉兔）。
+ * 输入框上沿的桌宠（KK 棕兔和洛卡粉兔一起出现）。
  *
  * 收起时躲在输入框背后、只探出头，由输入框毛玻璃把身子糊掉；点一下展开成完整全身，
- * 脱离输入框站在聊天区底部，可以走路、被点击（poked 跳跃 + 爱心）、被拎起来拖拽摇晃
- * 和松手下落着地（参考小手机桌宠的 idle/walk/poked/held/shake/fall 动作，不做台词）。
- * 展开时顶部会出现切换 KK / 洛卡 和收起的小工具条。
+ * 脱离输入框、停在输入框上方一点的位置，可以走路、被点击（poked 跳跃 + 爱心）、
+ * 被拎起来拖拽摇晃和松手下落着地（参考小手机桌宠的 idle/walk/poked/held/shake/fall 动作，不做台词）。
  */
 @Composable
 fun InputPet(
@@ -101,13 +97,12 @@ fun InputPet(
     topInset: Dp = 0.dp,
     bottomInset: Dp = 0.dp,
     hazeState: HazeState? = null,
-    petType: String = PetKind.KK.key,
-    onPetTypeChange: (String) -> Unit = {},
+    onDraggingChange: (Boolean) -> Unit = {},
 ) {
-    val kind = PetKind.fromKey(petType)
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+    val currentOnDraggingChange by rememberUpdatedState(onDraggingChange)
 
     var expanded by remember { mutableStateOf(false) }
     var petX by remember { mutableFloatStateOf(Float.NaN) }
@@ -116,6 +111,8 @@ fun InputPet(
     var walking by remember { mutableStateOf(false) }
     var facingRight by remember { mutableStateOf(true) }
     var dragRotation by remember { mutableFloatStateOf(0f) }
+    val petCoordinates = remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var dragLastRoot by remember { mutableStateOf<Offset?>(null) }
 
     val blink = remember { Animatable(0f) }
     val poke = remember { Animatable(0f) }
@@ -149,6 +146,10 @@ fun InputPet(
         }
     }
 
+    DisposableEffect(Unit) {
+        onDispose { currentOnDraggingChange(false) }
+    }
+
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val maxW = constraints.maxWidth.toFloat()
         val maxH = constraints.maxHeight.toFloat()
@@ -160,8 +161,10 @@ fun InputPet(
         val expandedW = with(density) { ExpandedWidth.toPx() }
         val expandedH = with(density) { ExpandedHeight.toPx() }
         val collapsedX = maxW - with(density) { 18.dp.toPx() } - collapsedW
-        val collapsedY = maxH - with(density) { bottomInset.toPx() } + with(density) { 20.dp.toPx() } - collapsedH
-        val groundY = (inputTop - with(density) { 8.dp.toPx() } - expandedH).coerceAtLeast(topBound)
+        val collapsedY = inputTop + with(density) { 20.dp.toPx() } - collapsedH
+        // 展开后停在输入框上方，留出一点距离，不贴在输入框上
+        val groundGap = with(density) { 18.dp.toPx() }
+        val groundY = (inputTop - groundGap - expandedH).coerceAtLeast(topBound)
         val minX = margin
         val maxX = (maxW - margin - expandedW).coerceAtLeast(minX)
         val maxLift = (groundY - topBound - with(density) { 58.dp.toPx() }).coerceAtLeast(0f)
@@ -176,6 +179,7 @@ fun InputPet(
                 walking = false
                 lift = 0f
                 dragRotation = 0f
+                currentOnDraggingChange(false)
             }
         }
 
@@ -289,6 +293,59 @@ fun InputPet(
                     height = if (expanded) ExpandedHeight else CollapsedHeight,
                 )
                 .then(petHazeModifier)
+                .onGloballyPositioned { petCoordinates.value = it }
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                ) {
+                    haptic.performHapticFeedback(HapticFeedbackType.KeyboardTap)
+                    if (!expanded) {
+                        petX = maxX
+                        lift = 0f
+                        expanded = true
+                    } else {
+                        scope.launch {
+                            poke.snapTo(0f)
+                            poke.animateTo(1f, tween(durationMillis = 620, easing = LinearEasing))
+                        }
+                    }
+                }
+                // 手势层放在缩放/旋转层外面，避免拖动时坐标跟着旋转反馈而跑偏
+                .pointerInput(expanded, minX, maxX, maxLift) {
+                    if (!expanded) return@pointerInput
+                    detectDragGestures(
+                        onDragStart = { offset ->
+                            dragging = true
+                            dragRotation = 0f
+                            walking = false
+                            facingRight = true
+                            dragLastRoot = petCoordinates.value?.localToRoot(offset) ?: offset
+                            currentOnDraggingChange(true)
+                        },
+                        onDrag = { change, _ ->
+                            change.consume()
+                            val root = petCoordinates.value?.localToRoot(change.position) ?: change.position
+                            val lastRoot = dragLastRoot ?: root
+                            dragLastRoot = root
+                            val dragAmount = root - lastRoot
+                            val startX = if (petX.isNaN()) maxX else petX
+                            petX = (startX + dragAmount.x).coerceIn(minX, maxX)
+                            lift = (lift - dragAmount.y).coerceIn(0f, maxLift)
+                            val dxDp = with(density) { dragAmount.x.toDp().value }
+                            dragRotation = (dragRotation * 0.65f + dxDp * 4.5f).coerceIn(-14f, 14f)
+                        },
+                        onDragEnd = {
+                            dragging = false
+                            dragLastRoot = null
+                            currentOnDraggingChange(false)
+                        },
+                        onDragCancel = {
+                            dragging = false
+                            dragLastRoot = null
+                            currentOnDraggingChange(false)
+                        },
+                    )
+                }
         ) {
             Box(
                 modifier = Modifier
@@ -299,58 +356,38 @@ fun InputPet(
                         rotationZ = rotation
                         transformOrigin = TransformOrigin(0.5f, 1f)
                     }
-                    .clickable(
-                        interactionSource = interactionSource,
-                        indication = null,
-                    ) {
-                        haptic.performHapticFeedback(HapticFeedbackType.KeyboardTap)
-                        if (!expanded) {
-                            petX = maxX
-                            lift = 0f
-                            expanded = true
-                        } else {
-                            scope.launch {
-                                poke.snapTo(0f)
-                                poke.animateTo(1f, tween(durationMillis = 620, easing = LinearEasing))
-                            }
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    PetKind.values().forEach { kind ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .aspectRatio(kind.aspectRatio),
+                            contentAlignment = Alignment.BottomCenter,
+                        ) {
+                            Image(
+                                painter = painterResource(kind.openRes),
+                                contentDescription = if (expanded) "小宠物，点击互动，拖动换位置" else "展开小宠物",
+                                contentScale = ContentScale.Fit,
+                                alignment = Alignment.BottomCenter,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            Image(
+                                painter = painterResource(kind.closedRes),
+                                contentDescription = null,
+                                contentScale = ContentScale.Fit,
+                                alignment = Alignment.BottomCenter,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer { alpha = eyesAlpha },
+                            )
                         }
                     }
-                    .pointerInput(expanded, minX, maxX, maxLift) {
-                        if (!expanded) return@pointerInput
-                        detectDragGestures(
-                            onDragStart = {
-                                dragging = true
-                                dragRotation = 0f
-                            },
-                            onDrag = { change, dragAmount ->
-                                change.consume()
-                                val startX = if (petX.isNaN()) maxX else petX
-                                petX = (startX + dragAmount.x).coerceIn(minX, maxX)
-                                lift = (lift - dragAmount.y).coerceIn(0f, maxLift)
-                                val dxDp = with(density) { dragAmount.x.toDp().value }
-                                dragRotation = (dragRotation * 0.65f + dxDp * 4.5f).coerceIn(-14f, 14f)
-                            },
-                            onDragEnd = { dragging = false },
-                            onDragCancel = { dragging = false },
-                        )
-                    }
-            ) {
-                Image(
-                    painter = painterResource(kind.openRes),
-                    contentDescription = if (expanded) "小宠物，点击互动，拖动换位置" else "展开小宠物",
-                    contentScale = ContentScale.Fit,
-                    alignment = Alignment.BottomCenter,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                Image(
-                    painter = painterResource(kind.closedRes),
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    alignment = Alignment.BottomCenter,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { alpha = eyesAlpha },
-                )
+                }
             }
 
             if (expanded && isPoked) {
@@ -381,91 +418,37 @@ fun InputPet(
         }
 
         if (expanded) {
-            val controlWidth = with(density) { 104.dp.toPx() }
-            val controlHeight = with(density) { 34.dp.toPx() }
-            val petTop = groundY - lift - hopPx
-            val controlY = (petTop - controlHeight - with(density) { 4.dp.toPx() }).coerceAtLeast(topBound)
-            val controlX = renderX.coerceIn(
+            val closeSize = with(density) { 28.dp.toPx() }
+            val closeX = (renderX + expandedW - closeSize).coerceIn(
                 with(density) { 8.dp.toPx() },
-                (maxW - with(density) { 8.dp.toPx() } - controlWidth).coerceAtLeast(with(density) { 8.dp.toPx() }),
+                (maxW - with(density) { 8.dp.toPx() } - closeSize).coerceAtLeast(with(density) { 8.dp.toPx() }),
             )
+            val closeY = (petY - with(density) { 6.dp.toPx() }).coerceAtLeast(topBound)
             Surface(
                 modifier = Modifier
-                    .offset { IntOffset(controlX.roundToInt(), controlY.roundToInt()) }
-                    .height(34.dp),
-                shape = RoundedCornerShape(17.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
-                shadowElevation = 2.dp,
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    PetSelectButton(kind = PetKind.KK, selected = kind == PetKind.KK) {
-                        haptic.performHapticFeedback(HapticFeedbackType.KeyboardTap)
-                        onPetTypeChange(PetKind.KK.key)
-                    }
-                    PetSelectButton(kind = PetKind.LUOKA, selected = kind == PetKind.LUOKA) {
-                        haptic.performHapticFeedback(HapticFeedbackType.KeyboardTap)
-                        onPetTypeChange(PetKind.LUOKA.key)
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(26.dp)
-                            .clip(CircleShape)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                            ) {
-                                haptic.performHapticFeedback(HapticFeedbackType.KeyboardTap)
-                                expanded = false
-                            },
-                        contentAlignment = Alignment.Center,
+                    .offset { IntOffset(closeX.roundToInt(), closeY.roundToInt()) }
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
                     ) {
-                        Icon(
-                            imageVector = HugeIcons.Cancel01,
-                            contentDescription = "收起桌宠",
-                            modifier = Modifier.size(15.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                        haptic.performHapticFeedback(HapticFeedbackType.KeyboardTap)
+                        expanded = false
+                    },
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                shadowElevation = 1.dp,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = HugeIcons.Cancel01,
+                        contentDescription = "收起桌宠",
+                        modifier = Modifier.size(13.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun PetSelectButton(
-    kind: PetKind,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .size(28.dp)
-            .clip(CircleShape)
-            .background(
-                if (selected) MaterialTheme.colorScheme.primaryContainer
-                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-            )
-            .then(
-                if (selected) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
-                else Modifier
-            )
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Image(
-            painter = painterResource(kind.openRes),
-            contentDescription = "切换到${kind.label}",
-            contentScale = ContentScale.Fit,
-            modifier = Modifier.size(24.dp),
-        )
     }
 }
