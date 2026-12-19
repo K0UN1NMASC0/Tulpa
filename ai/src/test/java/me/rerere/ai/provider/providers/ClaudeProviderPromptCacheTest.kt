@@ -164,20 +164,25 @@ class ClaudeProviderPromptCacheTest {
         assertEquals("1h", toolCacheControl["ttl"]!!.jsonPrimitive.content)
 
         val messagesJson = request["messages"]!!.jsonArray
-        val firstUserMessage = messagesJson.first { msg ->
-            msg.jsonObject["role"]?.jsonPrimitive?.content == "user"
+        val firstAssistantMessage = messagesJson.first { msg ->
+            msg.jsonObject["role"]?.jsonPrimitive?.content == "assistant"
         }.jsonObject
-        val messageCacheControl = firstUserMessage["content"]!!
+        val messageCacheControl = firstAssistantMessage["content"]!!
             .jsonArray
             .last()
             .jsonObject["cache_control"]!!
             .jsonObject
         assertEquals("ephemeral", messageCacheControl["type"]!!.jsonPrimitive.content)
         assertEquals("1h", messageCacheControl["ttl"]!!.jsonPrimitive.content)
+
+        val lastUserMessage = messagesJson.last { msg ->
+            msg.jsonObject["role"]?.jsonPrimitive?.content == "user"
+        }.jsonObject
+        assertNull(lastUserMessage["content"]!!.jsonArray.last().jsonObject["cache_control"])
     }
 
     @Test
-    fun `promptCaching=true should add cache_control to second-to-last real user message`() {
+    fun `promptCaching=true should add cache_control to last assistant message`() {
         val providerSetting = ProviderSetting.Claude(promptCaching = true)
         val messages = listOf(
             UIMessage.system("system prompt"),
@@ -195,36 +200,29 @@ class ClaudeProviderPromptCacheTest {
         val request = buildRequest(providerSetting, messages, params)
         val msgs = request["messages"]!!.jsonArray
 
-        // Find all real user messages (not tool_result)
-        val userMsgIndices = msgs.mapIndexedNotNull { index, msg ->
+        // Find all assistant messages
+        val assistantMsgIndices = msgs.mapIndexedNotNull { index, msg ->
             val obj = msg.jsonObject
-            if (obj["role"]?.jsonPrimitive?.content == "user") {
-                val content = obj["content"]?.jsonArray
-                val isToolResult = content?.any {
-                    it.jsonObject["type"]?.jsonPrimitive?.content == "tool_result"
-                } == true
-                if (!isToolResult) index else null
-            } else null
+            if (obj["role"]?.jsonPrimitive?.content == "assistant") index else null
         }
 
-        // Should have 3 real user messages
-        assertEquals(3, userMsgIndices.size)
+        // Should have 2 assistant messages
+        assertEquals(2, assistantMsgIndices.size)
 
-        // Second-to-last (index 1 in userMsgIndices) should have cache_control
-        val targetMsg = msgs[userMsgIndices[1]].jsonObject
+        // Last assistant message should have cache_control
+        val targetMsg = msgs[assistantMsgIndices[1]].jsonObject
         val content = targetMsg["content"]!!.jsonArray
         val cacheControl = content.last().jsonObject["cache_control"]!!.jsonObject
         assertEquals("ephemeral", cacheControl["type"]!!.jsonPrimitive.content)
 
-        // Last user message should NOT have cache_control
-        val lastMsg = msgs[userMsgIndices[2]].jsonObject
-        val lastContent = lastMsg["content"]!!.jsonArray
-        assertNull(lastContent.last().jsonObject["cache_control"])
+        // First assistant message should NOT have cache_control
+        val firstAssistantContent = msgs[assistantMsgIndices[0]].jsonObject["content"]!!.jsonArray
+        assertNull(firstAssistantContent.last().jsonObject["cache_control"])
 
-        // First user message should NOT have cache_control
-        val firstMsg = msgs[userMsgIndices[0]].jsonObject
-        val firstContent = firstMsg["content"]!!.jsonArray
-        assertNull(firstContent.last().jsonObject["cache_control"])
+        // Latest user message should NOT have cache_control
+        val lastUserMsg = msgs.last().jsonObject
+        assertEquals("user", lastUserMsg["role"]?.jsonPrimitive?.content)
+        assertNull(lastUserMsg["content"]!!.jsonArray.last().jsonObject["cache_control"])
     }
 
     @Test

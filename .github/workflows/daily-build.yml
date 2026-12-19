@@ -111,9 +111,12 @@ jobs:
           ./gradlew :app:testDebugUnitTest --no-configuration-cache \
             --tests "me.rerere.rikkahub.utils.StickerTagsTest" \
             --tests "me.rerere.rikkahub.utils.TranslationLineSplitterTest" \
+            --tests "me.rerere.rikkahub.data.ai.transformers.DynamicContextInjectionTest" \
             --tests "me.rerere.rikkahub.data.service.ProactiveSchedulerTest" \
             --tests "me.rerere.rikkahub.utils.ConversationMemoryTest" \
             --tests "me.rerere.rikkahub.data.ai.tools.ToolDeferralTest"
+          ./gradlew :ai:testDebugUnitTest --no-configuration-cache \
+            --tests "me.rerere.ai.provider.providers.ClaudeProviderPromptCacheTest"
 
       - name: Get version info
         id: version

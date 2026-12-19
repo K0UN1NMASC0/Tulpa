@@ -14,9 +14,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import me.rerere.ai.core.MessageRole
 import me.rerere.ai.ui.UIMessage
-import me.rerere.ai.ui.UIMessagePart
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
@@ -53,18 +51,8 @@ class WeatherContextTransformer(
         messages: List<UIMessage>,
     ): List<UIMessage> {
         val info = fetchOrCached() ?: return messages
-        return messages.map { msg ->
-            if (msg.role == MessageRole.SYSTEM) {
-                val currentText = msg.parts
-                    .filterIsInstance<UIMessagePart.Text>()
-                    .joinToString("\n") { it.text }
-                msg.copy(
-                    parts = listOf(
-                        UIMessagePart.Text(currentText + "\n\n" + info)
-                    )
-                )
-            } else msg
-        }
+        // 天气大约每 30 分钟变化，放在最新 USER 消息末尾而不是 system 末尾。
+        return messages.appendDynamicContext("\n\n$info")
     }
 
     private suspend fun fetchOrCached(): String? {
