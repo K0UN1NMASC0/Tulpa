@@ -5,6 +5,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.net.toUri
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
@@ -100,6 +101,7 @@ import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.model.Folder
 import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.ui.components.ai.AssistantPicker
+import me.rerere.rikkahub.ui.components.ai.useCropLauncher
 import me.rerere.rikkahub.ui.components.ui.BackupReminderCard
 import me.rerere.rikkahub.ui.components.ui.Greeting
 import me.rerere.rikkahub.ui.components.ui.Tooltip
@@ -120,8 +122,11 @@ import me.rerere.rikkahub.ui.hooks.useEditState
 import me.rerere.rikkahub.ui.modifier.onClick
 import me.rerere.rikkahub.utils.navigateToChatPage
 import me.rerere.rikkahub.utils.toDp
+import me.rerere.rikkahub.utils.ImageUtils
+import me.rerere.common.android.appTempFolder
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
+import java.io.File
 import kotlin.uuid.Uuid
 
 @Composable
@@ -138,11 +143,10 @@ fun ChatDrawerContent(
     val repo = koinInject<ConversationRepository>()
     val filesManager: FilesManager = koinInject()
 
-    val profileImagePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            val savedUri = filesManager.createChatFilesByContents(listOf(uri)).firstOrNull()
+    var preCropTempFile by remember { mutableStateOf<File?>(null) }
+    val (_, launchProfileImageCrop) = useCropLauncher(
+        onCroppedImageReady = { croppedUri ->
+            val savedUri = filesManager.createChatFilesByContents(listOf(croppedUri)).firstOrNull()
             if (savedUri != null) {
                 vm.updateSettings(
                     settings.copy(
@@ -154,6 +158,39 @@ fun ChatDrawerContent(
             } else {
                 toaster.show("背景图片保存失败", type = ToastType.Warning)
             }
+        },
+        onCleanup = {
+            preCropTempFile?.delete()
+            preCropTempFile = null
+        },
+        aspectRatio = PROFILE_CARD_ASPECT to 1f,
+        freeStyleCropEnabled = false,
+    )
+
+    val profileImagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val tempFile = File(
+            context.appTempFolder,
+            "profile_bg_pick_${System.currentTimeMillis()}.jpg"
+        )
+        runCatching {
+            val converted = ImageUtils.isHeifImage(context, uri) &&
+                ImageUtils.convertHeifToJpeg(context, uri, tempFile)
+            if (!converted) {
+                val input = context.contentResolver.openInputStream(uri)
+                    ?: error("无法读取所选图片")
+                input.use { stream ->
+                    tempFile.outputStream().use { output -> stream.copyTo(output) }
+                }
+            }
+            preCropTempFile?.delete()
+            preCropTempFile = tempFile
+            launchProfileImageCrop(tempFile.toUri())
+        }.onFailure {
+            tempFile.delete()
+            launchProfileImageCrop(uri)
         }
     }
 
@@ -938,7 +975,7 @@ private fun AnniversaryRow(
         modifier = Modifier
             .clip(MaterialTheme.shapes.medium)
             .clickable { showDialog = true }
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+            .padding(horizontal = 6.dp, vertical = 1.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -1041,6 +1078,8 @@ private fun MemoryRow(
 
 /** 盘子素材（已裁到盘子内容 + 顶部留白）的宽高比，让头像位置可预测 */
 private const val PLATE_ASPECT = 752f / 534f
+/** 顶部背景卡片的宽高比，也用作选图后的固定裁剪比例 */
+private const val PROFILE_CARD_ASPECT = 1.44f
 /** 盘子是白瓷，文字用固定暖深色；否则深色主题下白字压白盘会看不见 */
 private val PlateTextStrong = Color(0xFF5E4A43)
 private val PlateTextWeak = Color(0xFF8C766C)
@@ -1067,18 +1106,18 @@ private fun DrawerProfileCard(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 4.dp)
+            .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 8.dp)
     ) {
         val cardWidth = maxWidth
-        // 背景框比盘子高一截，盘子放在中间偏下，上方留出背景图位置
-        val cardHeight = cardWidth / 1.37f
+        // 背景框比盘子高一截，盘子放在中间偏下并轻微探出下沿，上方留出背景图位置
+        val cardHeight = cardWidth / PROFILE_CARD_ASPECT
         val plateWidth = cardWidth * 0.66f
         val plateHeight = plateWidth / PLATE_ASPECT
-        val avatarSize = plateWidth * 0.38f
+        val avatarSize = plateWidth * 0.36f
         // 卡片背后的圆角长方形背景，点击可替换自定义图片
         Box(
             modifier = Modifier
-                .align(Alignment.Center)
+                .align(Alignment.TopCenter)
                 .width(cardWidth)
                 .height(cardHeight)
                 .clip(RoundedCornerShape(22.dp))
@@ -1093,70 +1132,70 @@ private fun DrawerProfileCard(
                     contentScale = ContentScale.Crop,
                 )
             }
-            // 盘子 + 头像：水平居中，垂直方向中间偏下
-            Box(
+        }
+        // 盘子 + 头像：水平居中，垂直方向中间偏下，并稍微向下突出卡片
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .offset(y = 6.dp)
+                .width(plateWidth)
+                .height(plateHeight),
+        ) {
+            Image(
+                painter = painterResource(R.drawable.plate_1),
+                contentDescription = null,
+                modifier = Modifier.matchParentSize(),
+                contentScale = ContentScale.FillBounds,
+            )
+            Column(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = cardHeight * 0.04f)
-                    .width(plateWidth)
-                    .height(plateHeight),
+                    .align(Alignment.TopCenter)
+                    .padding(horizontal = 12.dp)
+                    .padding(top = plateHeight * 0.03f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(0.dp),
             ) {
-                Image(
-                    painter = painterResource(R.drawable.plate_1),
-                    contentDescription = null,
-                    modifier = Modifier.matchParentSize(),
-                    contentScale = ContentScale.FillBounds,
-                )
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(horizontal = 12.dp)
-                        .padding(top = plateHeight * 0.03f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(0.dp),
+                // 两个头像并排相切，坐在盘子内沿
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(0.dp),
                 ) {
-                    // 两个头像并排相切，坐在盘子内沿
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(0.dp),
-                    ) {
-                        UIAvatar(
-                            name = assistantName,
-                            value = assistantAvatar,
-                            onClick = onEditAssistant,
-                            modifier = Modifier.size(avatarSize),
-                        )
-                        UIAvatar(
-                            name = userName,
-                            value = userAvatar,
-                            onUpdate = onUpdateUserAvatar,
-                            showEditIndicator = showUserAvatarEditBadge,
-                            modifier = Modifier.size(avatarSize),
-                        )
-                    }
-                    Spacer(Modifier.height(plateHeight * 0.04f))
-                    Row(
-                        modifier = Modifier
-                            .clip(MaterialTheme.shapes.small)
-                            .clickable { onEditNickname() }
-                            .padding(horizontal = 6.dp, vertical = 1.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            text = "$assistantName · $userName",
-                            style = MaterialTheme.typography.titleSmall,
-                            lineHeight = 18.sp,
-                            color = PlateTextStrong,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                    }
-                    AnniversaryRow(
-                        anniversaryDate = anniversaryDate,
-                        onSet = onAnniversarySet,
+                    UIAvatar(
+                        name = assistantName,
+                        value = assistantAvatar,
+                        onClick = onEditAssistant,
+                        modifier = Modifier.size(avatarSize),
+                    )
+                    UIAvatar(
+                        name = userName,
+                        value = userAvatar,
+                        onUpdate = onUpdateUserAvatar,
+                        showEditIndicator = showUserAvatarEditBadge,
+                        modifier = Modifier.size(avatarSize),
                     )
                 }
+                Spacer(Modifier.height(2.dp))
+                Row(
+                    modifier = Modifier
+                        .clip(MaterialTheme.shapes.small)
+                        .clickable { onEditNickname() }
+                        .padding(horizontal = 6.dp, vertical = 0.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "$assistantName · $userName",
+                        style = MaterialTheme.typography.titleSmall,
+                        lineHeight = 18.sp,
+                        color = PlateTextStrong,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
+                AnniversaryRow(
+                    anniversaryDate = anniversaryDate,
+                    onSet = onAnniversarySet,
+                )
             }
         }
     }

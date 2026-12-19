@@ -332,7 +332,6 @@ class ProactiveMessageWorker(
                     put(JSONObject().put("role", role).put("content", text))
                 }
             }
-            put(JSONObject().put("role", "user").put("content", "请决定是否发消息。没话说就回复 [PASS]。"))
         }
         val maxTokens = prefs.getInt("proactive_max_tokens", 800).coerceAtLeast(16)
         val bodyJson = JSONObject()
@@ -491,6 +490,7 @@ class ProactiveMessageWorker(
         val defaultPrompt = """## 主动消息
 距上次聊天约${idleMinutes}分钟。
 你现在可以主动给用户发一条消息。
+这是一次系统在后台触发的生成请求，不是用户给你发的新消息；对话记录里的最后一条才是用户真实说的话。只输出一条要主动发给用户的自然消息；不需要发送时只输出 [PASS]。
 
 本次模式：${if (mode == ProactiveMode.IDLE) "接续刚才的话题（idle）" else "自由开启新话题（free）"}
 
