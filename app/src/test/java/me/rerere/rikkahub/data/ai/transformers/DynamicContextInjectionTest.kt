@@ -87,7 +87,7 @@ class DynamicContextInjectionTest {
 
         val result = appendCurrentTimeContext(
             messages = listOf(system, user),
-            now = LocalDateTime(2026, 12, 19, 18, 30),
+            now = LocalDateTime.of(2026, 12, 19, 18, 30),
         )
 
         assertEquals(system, result[0])
