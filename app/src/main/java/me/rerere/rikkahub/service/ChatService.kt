@@ -288,6 +288,10 @@ class ChatService(
         }
     }
 
+    fun hasActiveGeneration(): Boolean {
+        return sessions.values.any { it.isGenerating }
+    }
+
     // ---- 初始化对话 ----
 
     suspend fun initializeConversation(conversationId: Uuid) {

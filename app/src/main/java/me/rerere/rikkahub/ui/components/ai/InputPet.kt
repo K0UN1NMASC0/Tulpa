@@ -39,7 +39,7 @@ import kotlin.random.Random
 /**
  * 输入框上沿探头的小宠物（KK 棕兔）。
  *
- * 默认露出整张脸和头肩，脚踩在输入框上沿，不占布局高度；点一下展开看全只，再点一下收起。
+ * 默认露出整张脸和头肩，身子延伸到输入框后面由毛玻璃模糊，不占布局高度；点一下展开看全只，再点一下收起。
  * 睁眼帧常驻、闭眼帧叠加淡入淡出眨眼（避免交叉淡入透出底色），呼吸缩放从底部起，点按时轻轻弹一下。
  */
 @Composable
@@ -56,7 +56,7 @@ fun InputPet(
         label = "input_pet_width",
     )
     val height by animateDpAsState(
-        targetValue = if (expanded) 164.dp else 68.dp,
+        targetValue = if (expanded) 164.dp else 86.dp,
         animationSpec = tween(durationMillis = 220),
         label = "input_pet_height",
     )
@@ -123,15 +123,15 @@ fun InputPet(
         Image(
             painter = painterResource(R.drawable.pet_kk_open),
             contentDescription = if (expanded) "收起小宠物" else "展开小宠物",
-            contentScale = if (expanded) ContentScale.Fit else ContentScale.Crop,
-            alignment = if (expanded) Alignment.BottomCenter else Alignment.TopCenter,
+            contentScale = ContentScale.Fit,
+            alignment = Alignment.BottomCenter,
             modifier = Modifier.fillMaxSize(),
         )
         Image(
             painter = painterResource(R.drawable.pet_kk_closed),
             contentDescription = null,
-            contentScale = if (expanded) ContentScale.Fit else ContentScale.Crop,
-            alignment = if (expanded) Alignment.BottomCenter else Alignment.TopCenter,
+            contentScale = ContentScale.Fit,
+            alignment = Alignment.BottomCenter,
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = blinkAlpha },

@@ -254,6 +254,18 @@ class ProactiveMessageWorker(
             dailyLimit = prefs.getInt("proactive_daily_limit", 6).coerceAtLeast(1),
         )
 
+        if (chatService.hasActiveGeneration()) {
+            val currentState = store.load()
+            store.save(
+                currentState.copy(
+                    lastRunAt = now,
+                    lastRunStatus = "generation_active",
+                )
+            )
+            Log.d(TAG, "Assistant is generating, skip proactive check")
+            return false
+        }
+
         var state = store.load()
         state = ProactiveScheduler.resetUnansweredIfReplied(state, lastUserMessageAt)
         val plan = if (force) {
@@ -359,6 +371,17 @@ class ProactiveMessageWorker(
             store.save(
                 runningState.copy(
                     lastRunStatus = "pass",
+                    runningLeaseUntil = 0L,
+                )
+            )
+            return false
+        }
+        if (chatService.hasActiveGeneration()) {
+            Log.d(TAG, "Assistant generation started, drop proactive result")
+            store.save(
+                state.copy(
+                    lastRunAt = now,
+                    lastRunStatus = "generation_active",
                     runningLeaseUntil = 0L,
                 )
             )

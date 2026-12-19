@@ -35,7 +35,7 @@ class ProactiveSchedulerTest {
     )
 
     @Test
-    fun `idle mode waits for median gap then fires`() {
+    fun `idle mode waits configured period then fires`() {
         val activityAt = 1_000_000L
         val notYet = activityAt + 30 * minute
         val plan = ProactiveScheduler.plan(
@@ -49,8 +49,8 @@ class ProactiveSchedulerTest {
         assertFalse(plan.due)
         assertNotNull(plan.dueAt)
         val dueAt = plan.dueAt!!
-        assertTrue(dueAt >= activityAt + 60 * minute)
-        assertTrue(dueAt <= activityAt + 80 * minute)
+        assertTrue(dueAt >= activityAt + 153 * minute)
+        assertTrue(dueAt <= activityAt + 207 * minute)
 
         val duePlan = ProactiveScheduler.plan(
             now = dueAt,
@@ -62,6 +62,24 @@ class ProactiveSchedulerTest {
         assertTrue(duePlan.due)
         assertEquals(ProactiveMode.IDLE, duePlan.mode)
         assertEquals("idle:rev-1", duePlan.slot)
+    }
+
+    @Test
+    fun `idle mode does not fire early after short answers`() {
+        val activityAt = 1_000_000L
+        val now = activityAt + 30 * minute
+        val plan = ProactiveScheduler.plan(
+            now = now,
+            state = ProactiveState(),
+            event = event(now = now, lastActivityAt = activityAt, gaps = listOf(2, 2)),
+            config = baseConfig,
+            seed = "assistant",
+        )
+        assertEquals(ProactiveMode.IDLE, plan.mode)
+        assertFalse(plan.due)
+        assertNotNull(plan.dueAt)
+        assertTrue(plan.dueAt!! >= activityAt + 153 * minute)
+        assertTrue(plan.dueAt!! <= activityAt + 207 * minute)
     }
 
     @Test
