@@ -46,6 +46,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -53,6 +54,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -98,6 +100,7 @@ import me.rerere.ai.provider.ModelType
 import me.rerere.asr.ASRStatus
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Add01
+import me.rerere.hugeicons.stroke.Settings02
 import me.rerere.hugeicons.stroke.ArrowUp02
 import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.FullScreen
@@ -123,6 +126,7 @@ import me.rerere.rikkahub.ui.context.LocalASRState
 import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.hooks.ChatInputState
+import me.rerere.rikkahub.utils.StickerTags
 import me.rerere.rikkahub.utils.SoundEffectPlayer
 import org.koin.compose.koinInject
 import kotlin.time.Duration.Companion.seconds
@@ -147,13 +151,22 @@ fun ChatInput(
 ) {
     val toaster = LocalToaster.current
     val assistant = settings.getCurrentAssistant()
+    val quickMessages = remember(settings.quickMessages, assistant.quickMessageIds) {
+        settings.getQuickMessagesOfAssistant(assistant)
+    }
     val hazeTintColor = MaterialTheme.colorScheme.surfaceContainerLow
     val isLiquid = settings.displaySetting.glassStyle == GlassStyle.LIQUID
     val isBlur = settings.displaySetting.glassStyle != GlassStyle.NONE
+    // 玻璃强度：0 = 最通透，1 = 最浑厚。同时驱动 tint 透明度和模糊半径
+    val glassIntensity = settings.displaySetting.glassIntensity.coerceIn(0f, 1f)
+    val liquidTintAlpha = 0.02f + glassIntensity * 0.16f
+    val frostedTintAlpha = 0.35f + glassIntensity * 0.55f
+    val liquidBlur = (2f + glassIntensity * 10f).dp
+    val frostedBlur = (6f + glassIntensity * 20f).dp
     val inputHazeStyle = if (isLiquid) {
-        HazeMaterials.ultraThin(containerColor = hazeTintColor.copy(alpha = 0.05f))
+        HazeMaterials.ultraThin(containerColor = hazeTintColor.copy(alpha = liquidTintAlpha))
     } else {
-        HazeMaterials.thin(containerColor = hazeTintColor)
+        HazeMaterials.thin(containerColor = hazeTintColor.copy(alpha = frostedTintAlpha))
     }
 
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -232,11 +245,10 @@ fun ChatInput(
                         if (isBlur) Modifier.hazeEffect(
                             state = hazeState
                         ) {
+                            forceInvalidateOnPreDraw = true
                             blurEffect {
                                 style = inputHazeStyle
-                                if (isLiquid) {
-                                    blurRadius = 4.dp
-                                }
+                                blurRadius = if (isLiquid) liquidBlur else frostedBlur
                             }
                         }
                         else Modifier
@@ -269,60 +281,35 @@ fun ChatInput(
                             .fillMaxWidth()
                             .padding(horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Row(
                             modifier = Modifier
                                 .weight(1f)
                                 .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            // Model Picker
-                            ModelSelector(
-                                modelId = assistant.chatModelId ?: settings.chatModelId,
-                                providers = settings.providers,
-                                onSelect = {
-                                    onUpdateChatModel(it)
-                                },
-                                type = ModelType.CHAT,
-                                onlyIcon = true,
-                                modifier = Modifier,
-                            )
+                            // 模型图标已移除：底栏只保留输入与功能按钮，模型切换在「助手设置」里
 
-                            // Search
-                            val enableSearchMsg = stringResource(R.string.web_search_enabled)
-                            val disableSearchMsg = stringResource(R.string.web_search_disabled)
-                            val chatModel = settings.getCurrentChatModel()
-                            SearchPickerButton(
+                            // 表情包（猫）
+                            if (quickMessages.isNotEmpty()) {
+                                QuickMessageButton(quickMessages = quickMessages, state = state)
+                            }
+                            // 模型切换（星芒）
+                            ModelStarButton(
+                                settings = settings,
+                                onSelect = onUpdateChatModel,
+                            )
+                            // 联网搜索 + 思考深度（灯泡）
+                            ToolOptionsButton(
                                 enableSearch = enableSearch,
                                 settings = settings,
-                                onToggleSearch = { enabled ->
-                                    onToggleSearch(enabled)
-                                    toaster.show(
-                                        message = if (enabled) enableSearchMsg else disableSearchMsg,
-                                        duration = 1.seconds,
-                                        type = if (enabled) {
-                                            ToastType.Success
-                                        } else {
-                                            ToastType.Normal
-                                        }
-                                    )
-                                },
+                                assistant = assistant,
+                                onToggleSearch = onToggleSearch,
                                 onUpdateSearchService = onUpdateSearchService,
-                                model = chatModel,
+                                onUpdateAssistant = onUpdateAssistant,
                             )
-
-                            // Reasoning
-                            val model = settings.getCurrentChatModel()
-                            if (model?.abilities?.contains(ModelAbility.REASONING) == true) {
-                                ReasoningButton(
-                                    reasoningLevel = assistant.reasoningLevel,
-                                    onUpdateReasoningLevel = {
-                                        onUpdateAssistant(assistant.copy(reasoningLevel = it))
-                                    },
-                                    onlyIcon = true,
-                                )
-                            }
 
                         }
 
@@ -331,7 +318,8 @@ fun ChatInput(
                         ) {
                             Icon(
                                 imageVector = HugeIcons.Add01,
-                                contentDescription = stringResource(R.string.more_options)
+                                contentDescription = stringResource(R.string.more_options),
+                                modifier = Modifier.size(20.dp)
                             )
                         }
 
@@ -368,7 +356,7 @@ fun ChatInput(
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(30.dp)
+                                    .size(34.dp)
                                     .testTag("chat_send_button")
                                     .clip(CircleShape)
                                     .combinedClickable(
@@ -428,10 +416,11 @@ private fun ActionIconButton(
 ) {
     Surface(
         onClick = onClick,
-        modifier = Modifier.size(30.dp),
+        modifier = Modifier.size(34.dp),
         shape = CircleShape,
         tonalElevation = 0.dp,
-        color = Color.Transparent,
+        // 小圆底跟着主题走：浅色主题浅、深色主题深，不再是一块透明
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
     ) {
         Box(
             modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center
@@ -517,15 +506,6 @@ private fun TextInputRow(
 
                     else -> transferableContent
                 }
-            }
-        }
-
-        // Fingertips: 监听打字节奏
-        LaunchedEffect(Unit) {
-            snapshotFlow {
-                state.textContent.text.toString()
-            }.collectLatest { text ->
-                me.rerere.rikkahub.util.FingertipsPinger.ping(text)
             }
         }
 
@@ -616,11 +596,6 @@ private fun TextInputRow(
                     }
                 }
             },
-            leadingIcon = if (quickMessages.isNotEmpty()) {
-                {
-                    QuickMessageButton(quickMessages = quickMessages, state = state)
-                }
-            } else null,
         )
         if (isFullScreen) {
             FullScreenEditor(state = state) {
@@ -642,7 +617,7 @@ private fun CompletionPopup(
         shape = RoundedCornerShape(18.dp),
         tonalElevation = 2.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = if (me.rerere.rikkahub.ui.theme.LocalDarkMode.current) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerHighest,
     ) {
         LazyColumn(
             modifier = Modifier
@@ -661,7 +636,7 @@ private fun CompletionPopup(
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         item.icon?.let { icon ->
                             Icon(
@@ -717,30 +692,20 @@ private fun QuickMessageButton(
     state: ChatInputState,
 ) {
     var showPanel by remember { mutableStateOf(false) }
-    IconButton(
-        onClick = {
-            showPanel = !showPanel
-        }) {
-        AsyncImage(
-            model = "https://v1.ax1x.com/2026/05/30/NhKKY4.png",
+    ActionIconButton(onClick = { showPanel = !showPanel }) {
+        Icon(
+            imageVector = TablerIcons.Cat,
             contentDescription = "表情包",
-            modifier = Modifier.size(24.dp),
-            contentScale = ContentScale.Fit,
+            modifier = Modifier.size(20.dp),
         )
     }
     if (showPanel) {
         StickerPanel(
             quickMessages = quickMessages,
             onSelect = { quickMessage ->
-                // Strip custom URL from sticker content before sending to AI
-                // (表情包:ID|URL) → (表情包:ID)
-                val content = quickMessage.content
-                val info = extractStickerInfo(content)
-                val cleanContent = if (info != null && info.customUrl != null) {
-                    content.replace("(表情包:${info.id}|${info.customUrl})", "(表情包:${info.id})")
-                } else {
-                    content
-                }
+                // 不管库里存的是什么形态（半角括号 / 带 URL / 全角括号），
+                // 发出去一律统一成【表情包:ID】，同时保留 title|URL 里的自定义图片地址。
+                val cleanContent = StickerTags.normalize(quickMessage.content)
                 state.appendText(cleanContent)
                 showPanel = false
             },
@@ -761,6 +726,7 @@ private fun StickerPanel(
     onSelect: (QuickMessage) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val navController = me.rerere.rikkahub.ui.context.LocalNavController.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -797,9 +763,45 @@ private fun StickerPanel(
                 .fillMaxWidth()
                 .height(280.dp)
         ) {
+            item {
+                Surface(
+                    onClick = {
+                        onDismiss()
+                        navController.navigate(me.rerere.rikkahub.Screen.QuickMessages)
+                    },
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(6.dp),
+                    ) {
+                        // 跟表情包预览同一个尺寸：48dp 图标区 + 一行小字
+                        Box(
+                            modifier = Modifier.size(48.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = HugeIcons.Settings02,
+                                contentDescription = null,
+                                modifier = Modifier.size(28.dp),
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                        Text(
+                            text = "管理",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                }
+            }
             items(quickMessages.size) { index ->
                 val qm = quickMessages[index]
-                val stickerInfo = extractStickerInfo(qm.content)
+                val stickerInfo = StickerTags.firstRef(qm.content)
                 val hasLocalImage = qm.localImagePath != null
 
                 Surface(
@@ -852,32 +854,6 @@ private fun StickerPanel(
     }
 }
 
-private val stickerPattern = Regex("""\(表情包:(.+)\)""")
-
-/**
- * 从快捷消息 content 中解析表情包信息。
- * 支持两种格式：
- *   (表情包:ID)        → 从 GitHub stickers 仓库加载
- *   (表情包:ID|URL)    → 直接使用用户提供的图片 URL
- */
-private data class StickerInfo(
-    val id: String,
-    val customUrl: String? = null,
-)
-
-private fun extractStickerInfo(content: String): StickerInfo? {
-    val raw = stickerPattern.find(content)?.groupValues?.get(1) ?: return null
-    val pipeIndex = raw.indexOf('|')
-    return if (pipeIndex > 0 && raw.substring(pipeIndex + 1).startsWith("http")) {
-        StickerInfo(
-            id = raw.substring(0, pipeIndex).trim(),
-            customUrl = raw.substring(pipeIndex + 1).trim(),
-        )
-    } else {
-        StickerInfo(id = raw)
-    }
-}
-
 /**
  * 表情包缩略图：
  * - 有自定义 URL → 直接加载
@@ -926,10 +902,6 @@ private fun StickerThumbnail(
             }
         )
     }
-}
-
-private fun extractStickerId(content: String): String? {
-    return extractStickerInfo(content)?.id
 }
 
 private fun stickerUrl(id: String): String {
@@ -997,6 +969,95 @@ private fun FullScreenEditor(
                             focusedContainerColor = Color.Transparent,
                             unfocusedContainerColor = Color.Transparent,
                         ),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 模型切换（星芒图标 + 原有的模型选择底部弹层） */
+@Composable
+private fun ModelStarButton(
+    settings: Settings,
+    onSelect: (Model) -> Unit,
+) {
+    val state = rememberModelListState(
+        modelId = settings.getCurrentChatModel()?.id,
+        providers = settings.providers,
+        type = ModelType.CHAT,
+    )
+    ActionIconButton(onClick = { state.open() }) {
+        Icon(
+            imageVector = TablerIcons.Sparkles,
+            contentDescription = "模型切换",
+            modifier = Modifier.size(20.dp),
+        )
+    }
+    ModelListSheet(
+        state = state,
+        onSelect = onSelect,
+    )
+}
+
+/** 联网搜索 + 思考深度（灯泡图标，一个入口） */
+@Composable
+private fun ToolOptionsButton(
+    enableSearch: Boolean,
+    settings: Settings,
+    assistant: Assistant,
+    onToggleSearch: (Boolean) -> Unit,
+    onUpdateSearchService: (Int) -> Unit,
+    onUpdateAssistant: (Assistant) -> Unit,
+) {
+    var showSheet by remember { mutableStateOf(false) }
+    val toaster = LocalToaster.current
+    ActionIconButton(onClick = { showSheet = true }) {
+        Icon(
+            imageVector = TablerIcons.Bulb,
+            contentDescription = "联网与思考",
+            modifier = Modifier.size(20.dp),
+        )
+    }
+    if (showSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("联网与思考", style = MaterialTheme.typography.titleMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("联网搜索", modifier = Modifier.weight(1f))
+                    Switch(
+                        checked = enableSearch,
+                        onCheckedChange = { enabled ->
+                            onToggleSearch(enabled)
+                            toaster.show(
+                                message = if (enabled) "已开启联网搜索" else "已关闭联网搜索",
+                                duration = 1.seconds,
+                                type = if (enabled) ToastType.Success else ToastType.Normal,
+                            )
+                        },
+                    )
+                }
+                SearchPickerButton(
+                    enableSearch = enableSearch,
+                    settings = settings,
+                    onToggleSearch = onToggleSearch,
+                    onUpdateSearchService = onUpdateSearchService,
+                    model = settings.getCurrentChatModel(),
+                )
+                if (settings.getCurrentChatModel()?.abilities?.contains(ModelAbility.REASONING) == true) {
+                    ReasoningButton(
+                        reasoningLevel = assistant.reasoningLevel,
+                        onUpdateReasoningLevel = {
+                            onUpdateAssistant(assistant.copy(reasoningLevel = it))
+                        },
                     )
                 }
             }

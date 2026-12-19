@@ -84,8 +84,14 @@ interface ConversationDAO {
     @Query("UPDATE conversationentity SET folder_id = :folderId WHERE id = :id")
     suspend fun updateFolderId(id: String, folderId: String)
 
+    @Query("UPDATE conversationentity SET memory_summary = :summary WHERE id = :id")
+    suspend fun updateMemorySummary(id: String, summary: String)
+
     @Query("UPDATE conversationentity SET folder_id = '' WHERE folder_id = :folderId")
     suspend fun clearFolder(folderId: String)
+
+    @Query("SELECT id, title, memory_summary AS memorySummary, update_at AS updateAt FROM conversationentity WHERE memory_summary != '' ORDER BY update_at DESC")
+    fun getConversationsWithMemory(): Flow<List<ConversationMemoryRow>>
 
     @Query("SELECT COUNT(*) FROM conversationentity")
     suspend fun countAll(): Int
@@ -101,3 +107,10 @@ interface ConversationDAO {
 }
 
 data class ConversationDayCount(val day: String, val count: Int)
+
+data class ConversationMemoryRow(
+    val id: String,
+    val title: String,
+    val memorySummary: String,
+    val updateAt: Long,
+)

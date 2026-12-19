@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
 import kotlinx.serialization.json.jsonObject
 import me.rerere.ai.core.MessageRole
 import me.rerere.ai.core.ReasoningLevel
@@ -62,6 +64,8 @@ import me.rerere.rikkahub.data.ai.transformers.StickerListTransformer
 import me.rerere.rikkahub.data.ai.transformers.PlaceholderTransformer
 import me.rerere.rikkahub.data.ai.transformers.PromptInjectionTransformer
 import me.rerere.rikkahub.data.ai.transformers.RegexOutputTransformer
+import me.rerere.rikkahub.data.ai.transformers.StickerTagTransformer
+import me.rerere.rikkahub.data.ai.transformers.TranslationSplitTransformer
 import me.rerere.rikkahub.data.ai.transformers.TemplateTransformer
 import me.rerere.rikkahub.data.ai.transformers.ThinkTagTransformer
 import me.rerere.rikkahub.data.ai.transformers.TimeReminderTransformer
@@ -86,6 +90,7 @@ import me.rerere.rikkahub.data.repository.MemoryRepository
 import me.rerere.rikkahub.data.repository.WorkspaceRepository
 import me.rerere.rikkahub.web.BadRequestException
 import me.rerere.rikkahub.web.NotFoundException
+import me.rerere.rikkahub.utils.ConversationMemory
 import me.rerere.rikkahub.utils.applyPlaceholders
 import me.rerere.workspace.WorkspaceShellStatus
 import java.time.Instant
@@ -133,6 +138,10 @@ private val outputTransformers by lazy {
         ThinkTagTransformer,
         Base64ImageToLocalFileTransformer,
         RegexOutputTransformer,
+        // 把“日文原文 + 中文译文”拆成原文（气泡上）+ translation（气泡下，中间装饰分隔线）
+        TranslationSplitTransformer,
+        // 把模型输出的 [[SEND_EMOJI: x]] 统一成入库格式【表情包:x】
+        StickerTagTransformer,
     )
 }
 
@@ -277,6 +286,10 @@ class ChatService(
                 }
             }
         }
+    }
+
+    fun hasActiveGeneration(): Boolean {
+        return sessions.values.any { it.isGenerating }
     }
 
     // ---- 初始化对话 ----
@@ -524,6 +537,7 @@ class ChatService(
                 conversationSystemPrompt = conversation.customSystemPrompt,
                 conversationModeInjectionIds = conversation.modeInjectionIds,
                 conversationLorebookIds = conversation.lorebookIds,
+                conversationMemorySummary = conversation.memorySummary.ifBlank { null },
                 workspaceCwd = conversation.workspaceCwd,
                 memories = if (assistant.useGlobalMemory) {
                     memoryRepository.getGlobalMemories()
@@ -538,7 +552,7 @@ class ChatService(
                     add(WeatherContextTransformer(context))
                     add(TimestampInjectionTransformer)
                     add(StickerListTransformer)
-                },
+                        },
                 outputTransformers = outputTransformers,
                 tools = buildList {
                     if (assistant.enableWebSearch) {
@@ -932,15 +946,26 @@ class ChatService(
                 .awaitAll()
         }
 
-        val mergedSummary = compressedSummaries.joinToString("\n\n")
+        // 摘要不再插入消息流，改为写进会话级隐藏字段：聊天页看不到气泡，模型仍能“记得”。
+        val mergedSummary = ConversationMemory.merge(
+            previous = conversation.memorySummary,
+            newSummaries = compressedSummaries,
+        )
+        val coveredAt = maxOf(
+            conversation.summaryCoveredAt,
+            ConversationMemory.coveredAtOf(
+                messagesToCompress.map {
+                    it.createdAt.toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds()
+                }
+            ),
+        )
 
-        val newMessageNodes = buildList {
-            add(UIMessage.user(mergedSummary).toMessageNode())
-            addAll(messagesToKeep.map { it.toMessageNode() })
-        }
+        val newMessageNodes = messagesToKeep.map { it.toMessageNode() }
         val newConversation = conversation.copy(
             messageNodes = newMessageNodes,
             chatSuggestions = emptyList(),
+            memorySummary = mergedSummary,
+            summaryCoveredAt = coveredAt,
         )
 
         saveConversation(conversationId, newConversation)
@@ -1040,12 +1065,20 @@ class ChatService(
                 .awaitAll()
         }
 
-        val mergedSummary = compressedSummaries.joinToString("\n\n")
+        val mergedSummary = ConversationMemory.merge(
+            previous = conversation.memorySummary,
+            newSummaries = compressedSummaries,
+        )
+        val coveredAt = maxOf(
+            conversation.summaryCoveredAt,
+            ConversationMemory.coveredAtOf(
+                messagesToCompress.map {
+                    it.createdAt.toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds()
+                }
+            ),
+        )
 
-        val newMessageNodes = buildList {
-            add(UIMessage.user(mergedSummary).toMessageNode())
-            addAll(messagesToKeep.map { it.toMessageNode() })
-        }
+        val newMessageNodes = messagesToKeep.map { it.toMessageNode() }
 
         // 新建对话，继承原对话的人格/注入/世界书等设定；原对话完全不动
         val branchConversation = Conversation(
@@ -1056,6 +1089,8 @@ class ChatService(
             modeInjectionIds = conversation.modeInjectionIds,
             lorebookIds = conversation.lorebookIds,
             folderId = conversation.folderId,
+            memorySummary = mergedSummary,
+            summaryCoveredAt = coveredAt,
         )
 
         saveConversation(branchConversation.id, branchConversation)
@@ -1104,6 +1139,21 @@ class ChatService(
             updateConversationState(conversationId) { it.copy(folderId = folderId) }
         }
         conversationRepo.updateConversationFolderId(conversationId, folderId)
+    }
+
+    /**
+     * 更新会话长期记忆（侧栏「记忆」入口的查看 / 编辑 / 清空）。
+     *
+     * 与 moveConversationToFolder 同理：活跃 session 的内存态要一起改，
+     * 否则之后任何一次整对象保存都会把旧的 memory_summary 覆盖回去；
+     * 但落库只动 memory_summary 这一列，避免会话未加载时整对象把消息覆盖成空。
+     */
+    suspend fun updateConversationMemorySummary(conversationId: Uuid, summary: String) {
+        val trimmed = summary.trim()
+        if (sessions.containsKey(conversationId)) {
+            updateConversationState(conversationId) { it.copy(memorySummary = trimmed) }
+        }
+        conversationRepo.updateConversationMemorySummary(conversationId, trimmed)
     }
 
     /**

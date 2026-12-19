@@ -5,31 +5,27 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.util.Log
+import androidx.work.BackoffPolicy
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import androidx.work.workDataOf
 import java.util.concurrent.TimeUnit
-import kotlin.random.Random
 
 class ProactiveMessageReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         Log.d(TAG, "ProactiveMessageReceiver triggered, action=${intent.action}")
         when (intent.action) {
-            ACTION_PROACTIVE_MESSAGE -> {
-                // Android 12+ 不允许从 BroadcastReceiver 直接 startForegroundService
-                // 改用 WorkManager 绕过限制
-                val workRequest = OneTimeWorkRequestBuilder<ProactiveMessageWorker>().build()
-                WorkManager.getInstance(context).enqueue(workRequest)
-                Log.d(TAG, "Enqueued ProactiveMessageWorker via WorkManager")
-            }
-            Intent.ACTION_BOOT_COMPLETED -> {
+            ACTION_PROACTIVE_MESSAGE -> enqueueNow(context, force = false)
+            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                val enabled = prefs.getBoolean(KEY_ENABLED, false)
-                if (enabled) {
-                    val min = prefs.getInt(KEY_MIN_INTERVAL, 60)
-                    val max = prefs.getInt(KEY_MAX_INTERVAL, 180)
-                    schedule(context, min, max)
+                if (prefs.getBoolean(KEY_ENABLED, false)) {
+                    val settings = context.getSharedPreferences("proactive_settings", Context.MODE_PRIVATE)
+                    val interval = settings.getInt("proactive_interval", 180)
+                    schedule(context, interval, interval)
                 }
             }
         }
@@ -42,52 +38,82 @@ class ProactiveMessageReceiver : BroadcastReceiver() {
         const val KEY_ENABLED = "enabled"
         const val KEY_MIN_INTERVAL = "min_interval"
         const val KEY_MAX_INTERVAL = "max_interval"
+        private const val UNIQUE_PERIODIC = "proactive_periodic"
+        private const val UNIQUE_NOW = "proactive_now"
+        private const val WORK_TAG = "proactive"
         private const val REQUEST_CODE = 10001
+        private const val MIN_INTERVAL_MINUTES = 15
 
         fun schedule(context: Context, minMinutes: Int, maxMinutes: Int) {
-            val min = minMinutes.coerceAtLeast(1)
-            val max = maxMinutes.coerceAtLeast(min)
-            val delay = Random.nextInt(min, max + 1)
-            val triggerTime = System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(delay.toLong())
-
-            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            val intent = Intent(context, ProactiveMessageReceiver::class.java).apply {
-                action = ACTION_PROACTIVE_MESSAGE
+            val enabled = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean(KEY_ENABLED, false)
+            cancelLegacyAlarm(context)
+            if (!enabled) {
+                WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_PERIODIC)
+                Log.d(TAG, "Proactive messaging disabled; periodic work not scheduled")
+                return
             }
-            val pending = PendingIntent.getBroadcast(
-                context, REQUEST_CODE, intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            // WorkManager 最短周期为 15 分钟；真正的发送间隔由 Worker 内的
+            // ProactiveScheduler 按「基础间隔 / 回复节奏」决定，这里只负责定期检查到期事件。
+            val interval = MIN_INTERVAL_MINUTES.toLong()
+            val request = PeriodicWorkRequestBuilder<ProactiveMessageWorker>(interval, TimeUnit.MINUTES)
+                .setInitialDelay(interval, TimeUnit.MINUTES)
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.MINUTES)
+                .addTag(WORK_TAG)
+                .build()
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+                UNIQUE_PERIODIC,
+                ExistingPeriodicWorkPolicy.UPDATE,
+                request,
             )
-
-            val showIntent = PendingIntent.getActivity(
-                context, 0,
-                Intent(context, me.rerere.rikkahub.RouteActivity::class.java),
-                PendingIntent.FLAG_IMMUTABLE
-            )
-            alarmManager.setAlarmClock(
-                AlarmManager.AlarmClockInfo(triggerTime, showIntent),
-                pending
-            )
-
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
                 .putInt(KEY_MIN_INTERVAL, minMinutes)
                 .putInt(KEY_MAX_INTERVAL, maxMinutes)
                 .apply()
+            Log.d(TAG, "Scheduled periodic proactive check every $interval minutes (base interval=${minMinutes}m)")
+        }
 
-            Log.d(TAG, "Scheduled next proactive message in $delay minutes")
+        fun enqueueNow(context: Context, force: Boolean) {
+            val request = OneTimeWorkRequestBuilder<ProactiveMessageWorker>()
+                .setInputData(workDataOf("force" to force))
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.MINUTES)
+                .addTag(WORK_TAG)
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(UNIQUE_NOW, ExistingWorkPolicy.REPLACE, request)
+            Log.d(TAG, "Enqueued one-time proactive worker (force=$force)")
         }
 
         fun cancel(context: Context) {
-            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            val intent = Intent(context, ProactiveMessageReceiver::class.java)
-            val pending = PendingIntent.getBroadcast(
-                context, REQUEST_CODE, intent,
-                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
-            )
-            pending?.let { alarmManager.cancel(it) }
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-                .putBoolean(KEY_ENABLED, false).apply()
-            Log.d(TAG, "Cancelled proactive message alarm")
+            cancelLegacyAlarm(context)
+            WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_PERIODIC)
+            WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_NOW)
+            WorkManager.getInstance(context).cancelAllWorkByTag(WORK_TAG)
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_ENABLED, false)
+                .apply()
+            val store = ProactiveStateStore(context)
+            val state = store.load()
+            store.save(state.copy(runningLeaseUntil = 0L))
+            Log.d(TAG, "Cancelled proactive work")
+        }
+
+        private fun cancelLegacyAlarm(context: Context) {
+            try {
+                val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                val intent = Intent(context, ProactiveMessageReceiver::class.java).apply {
+                    action = ACTION_PROACTIVE_MESSAGE
+                }
+                val pending = PendingIntent.getBroadcast(
+                    context,
+                    REQUEST_CODE,
+                    intent,
+                    PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+                )
+                pending?.let { alarmManager.cancel(it) }
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to cancel legacy alarm: ${e.message}")
+            }
         }
     }
 }

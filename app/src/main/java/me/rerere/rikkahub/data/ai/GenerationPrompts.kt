@@ -9,9 +9,8 @@ import me.rerere.rikkahub.utils.JsonInstantPretty
 internal fun buildMemoryPrompt(memories: List<AssistantMemory>) =
     buildString {
         appendLine()
-        append("**Memories**")
-        appendLine()
-        append("These are memories stored via the memory_tool that you can reference in future conversations.")
+        // 2026-12-12 晚：别把记忆写成「数据表」。洛卡反馈过，一旦框成资料，回复就变冷。
+        append("（下面是你记得的事，带上 id 只是方便你以后改。想提就提，用不着逐条背出来。）")
         appendLine()
         val json = buildJsonArray {
             memories.forEach { memory ->

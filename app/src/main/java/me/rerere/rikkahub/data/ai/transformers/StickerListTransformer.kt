@@ -4,6 +4,7 @@ import me.rerere.ai.core.MessageRole
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.datastore.getQuickMessagesOfAssistant
+import me.rerere.rikkahub.utils.StickerTags
 
 /**
  * 表情包白名单自动注入转换器
@@ -17,18 +18,6 @@ import me.rerere.rikkahub.data.datastore.getQuickMessagesOfAssistant
  */
 object StickerListTransformer : InputMessageTransformer {
 
-    // 匹配快捷消息中的 (表情包:xxx) 或 (表情包:xxx|URL) 格式，提取 xxx 部分
-    private val stickerPattern = Regex("""\(表情包:(.+?)\)""")
-
-    /**
-     * 从匹配到的原始内容中提取纯 ID（去掉 |URL 部分）。
-     * 例: "亲亲" → "亲亲", "新表情|https://example.com/img.png" → "新表情"
-     */
-    private fun extractPureId(raw: String): String {
-        val pipeIndex = raw.indexOf('|')
-        return if (pipeIndex > 0) raw.substring(0, pipeIndex).trim() else raw
-    }
-
     override suspend fun transform(
         ctx: TransformerContext,
         messages: List<UIMessage>,
@@ -36,16 +25,21 @@ object StickerListTransformer : InputMessageTransformer {
         val quickMessages = ctx.settings.getQuickMessagesOfAssistant(ctx.assistant)
         if (quickMessages.isEmpty()) return messages
 
-        // 从快捷消息的 content 中提取表情包 ID（去掉自定义 URL 部分）
-        val stickerIds = quickMessages.mapNotNull { qm ->
-            stickerPattern.find(qm.content)?.groupValues?.getOrNull(1)?.let { extractPureId(it) }
-        }.distinct()
+        // 从快捷消息里提取（标题, 表情包 ID）——标题是给人看的名字，ID 是发送时写的那个
+        val stickers = quickMessages.mapNotNull { qm ->
+            val id = StickerTags.firstRef(qm.content)?.id ?: return@mapNotNull null
+            qm.title.trim().ifEmpty { id } to id
+        }.distinctBy { it.second }
 
-        if (stickerIds.isEmpty()) return messages
+        if (stickers.isEmpty()) return messages
 
         // 构建注入文本
-        val stickerList = stickerIds.joinToString("/")
-        val injection = "\n\n<sticker_list>可用表情包(格式:(表情包:ID)，只能从此列表选，不能编造): $stickerList</sticker_list>"
+        // 2026-12-12 晚：别用「只能…不能编造」这种命令口吻，改成「想发就从这里挑」。
+        // 2026-12-13：带上标题，让模型知道每张图是什么梗，不用再手动维护一份目录提示词
+        val stickerList = stickers.joinToString("、") { (title, id) ->
+            title.ifEmpty { id }
+        }
+        val injection = "\n\n<sticker_list>可用表情包（想发就写【表情包:名字】，名字从下面这些里挑）: $stickerList</sticker_list>"
 
         // 注入到第一条 SYSTEM 消息末尾
         var injected = false

@@ -581,6 +581,38 @@ internal fun AssistantBasicContent(
                     )
                 }
             }
+
+            HorizontalDivider()
+
+            BackgroundPicker(
+                modifier = Modifier.padding(8.dp),
+                background = assistant.offlineBackground,
+                backgroundOpacity = assistant.offlineBackgroundOpacity,
+                onUpdate = { background ->
+                    onUpdate(
+                        assistant.copy(
+                            offlineBackground = background
+                        )
+                    )
+                }
+            )
+
+            HorizontalDivider()
+
+            FormItem(
+                modifier = Modifier.padding(8.dp),
+                label = { Text("线下窗口分条") },
+                description = { Text("线下窗口里也按换行把回复拆成多条气泡。") },
+                tail = {
+                    Switch(
+                        checked = assistant.offlineBubbleSplitEnabled,
+                        onCheckedChange = {
+                            onUpdate(assistant.copy(offlineBubbleSplitEnabled = it))
+                        }
+                    )
+                }
+            )
+
         }
     }
 }

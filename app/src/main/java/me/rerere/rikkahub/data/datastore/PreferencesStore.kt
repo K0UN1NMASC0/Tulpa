@@ -153,6 +153,15 @@ class SettingsStore(
 
         // 赞助提醒
         val SPONSOR_ALERT_DISMISSED_AT = intPreferencesKey("sponsor_alert_dismissed_at")
+
+        // 相遇纪念日（ISO yyyy-MM-dd，空串表示未设置）
+        // 注意：新增 Settings 字段时**必须**同时加进这里 + update() + 读取处，
+        // 否则只在内存里生效，退后台重进就被重置（2026-12-12 洛卡反馈的 bug）。
+        val ANNIVERSARY_DATE = stringPreferencesKey("anniversary_date")
+        // MCP 工具 schema 下发策略
+        val TOOL_LOADING_POLICY = stringPreferencesKey("tool_loading_policy")
+        // 语音块渲染开关
+        val ENABLE_VOICE_BLOCK = booleanPreferencesKey("enable_voice_block")
     }
 
     private val dataStore = context.settingsStore
@@ -246,6 +255,11 @@ class SettingsStore(
                 } ?: BackupReminderConfig(),
                 launchCount = preferences[LAUNCH_COUNT] ?: 0,
                 sponsorAlertDismissedAt = preferences[SPONSOR_ALERT_DISMISSED_AT] ?: 0,
+                anniversaryDate = preferences[ANNIVERSARY_DATE] ?: "",
+                toolLoadingPolicy = preferences[TOOL_LOADING_POLICY]
+                    ?.let { name -> ToolLoadingPolicy.entries.firstOrNull { it.name == name } }
+                    ?: ToolLoadingPolicy.AUTO,
+                enableVoiceBlock = preferences[ENABLE_VOICE_BLOCK] != false,
             )
         }
         .map {
@@ -412,6 +426,9 @@ class SettingsStore(
             preferences[BACKUP_REMINDER_CONFIG] = JsonInstant.encodeToString(settings.backupReminderConfig)
             preferences[LAUNCH_COUNT] = settings.launchCount
             preferences[SPONSOR_ALERT_DISMISSED_AT] = settings.sponsorAlertDismissedAt
+            preferences[ANNIVERSARY_DATE] = settings.anniversaryDate
+            preferences[TOOL_LOADING_POLICY] = settings.toolLoadingPolicy.name
+            preferences[ENABLE_VOICE_BLOCK] = settings.enableVoiceBlock
         }
     }
 
@@ -538,6 +555,10 @@ data class Settings(
     val searchCommonOptions: SearchCommonOptions = SearchCommonOptions(),
     val searchServiceSelected: Int = 0,
     val mcpServers: List<McpServerConfig> = emptyList(),
+    /** MCP 工具 schema 下发策略：默认 AUTO（工具多了才按需加载） */
+    val toolLoadingPolicy: ToolLoadingPolicy = ToolLoadingPolicy.AUTO,
+    /** 相遇纪念日（ISO yyyy-MM-dd），空字符串表示未设置 */
+    val anniversaryDate: String = "",
     val webDavConfig: WebDavConfig = WebDavConfig(),
     val s3Config: S3Config = S3Config(),
     val ttsProviders: List<TTSProviderSetting> = DEFAULT_TTS_PROVIDERS,
@@ -588,6 +609,10 @@ enum class GlassStyle {
 data class DisplaySetting(
     val userAvatar: Avatar = Avatar.Dummy,
     val userNickname: String = "",
+    /** 侧栏头像卡片的自定义背景图片（本地 URI，空字符串表示使用默认样式） */
+    val drawerProfileImage: String = "",
+    /** 输入框桌宠角色：kk = KK 棕兔，luoka = 洛卡粉兔 */
+    val inputPetType: String = "kk",
     val useAppIconStyleLoadingIndicator: Boolean = true,
     val showUserAvatar: Boolean = true,
     val showAssistantBubble: Boolean = false,
@@ -619,6 +644,8 @@ data class DisplaySetting(
     val enableAutoScroll: Boolean = true,
     val enableLatexRendering: Boolean = true,
     val glassStyle: GlassStyle = GlassStyle.NONE,
+    /** 玻璃强度 0..1：越大越浑厚（色调更重、模糊更强），越小越通透 */
+    val glassIntensity: Float = 0.5f,
     val chatFontFamily: ChatFontFamily = ChatFontFamily.DEFAULT,
     val chatCustomFontPath: String = "",
     val chatCustomFontName: String = "",
@@ -627,6 +654,15 @@ data class DisplaySetting(
     val userAvatarFrame: AvatarFrame = AvatarFrame.EMPTY,
     val assistantAvatarFrame: AvatarFrame = AvatarFrame.EMPTY,
     val bubbleColorConfig: BubbleColorConfig = BubbleColorConfig.DEFAULT,
+    // ===== 多气泡分条（全局开关，不挂助手）=====
+    /** 是否把回复按分隔符拆成多条短气泡 */
+    val bubbleSplitEnabled: Boolean = false,
+    /** 分条分隔符（普通字符串，非正则） */
+    val bubbleSplitSeparator: String = "【分】",
+    /** 短气泡之间的间隔（毫秒） */
+    val bubbleSplitDelayMs: Long = 200L,
+    /** 开关最近一次被打开的时刻（epoch millis）；早于它的历史消息不分条，0 表示从未开启 */
+    val bubbleSplitSinceMs: Long = 0L,
 )
 
 @Serializable
@@ -734,7 +770,7 @@ internal val DEFAULT_ASSISTANTS = listOf(
             You are a helpful assistant, called {{char}}, based on model {{model_name}}.
 
             ## Info
-            - Time: {{cur_datetime}}
+            - Time: {{cur_date}}
             - Locale: {{locale}}
             - Timezone: {{timezone}}
             - Device Info: {{device_info}}
