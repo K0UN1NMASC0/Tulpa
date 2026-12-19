@@ -355,10 +355,14 @@ private fun PetActor(
             val targetCenter = currentOtherCenterX
             val startX = if (petX.isNaN()) initialX.coerceIn(margin, maxX) else petX
             val dx = targetCenter - (startX + expandedWidthPx / 2f)
-            if (!targetCenter.isNaN() && !dragging && abs(dx) > with(density) { 4.dp.toPx() }) {
-                val direction = if (dx > 0) 1f else -1f
+            if (!targetCenter.isNaN() && !dragging) {
+                val direction = if (dx >= 0f) 1f else -1f
                 val maxStep = with(density) { (if (kind == PetKind.KK) 26.dp else 20.dp).toPx() }
-                val step = minOf(abs(dx) * 0.4f, maxStep)
+                val step = if (abs(dx) > with(density) { 4.dp.toPx() }) {
+                    minOf(abs(dx) * 0.4f, maxStep)
+                } else {
+                    0f
+                }
                 val endX = (startX + direction * step).coerceIn(margin, maxX)
                 val durationNanos = if (kind == PetKind.KK) 380_000_000L else 420_000_000L
                 val startTime = withFrameNanos { it }
