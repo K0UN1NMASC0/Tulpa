@@ -109,7 +109,6 @@ fun InputPet(
     var lift by remember { mutableFloatStateOf(0f) }
     var dragging by remember { mutableStateOf(false) }
     var walking by remember { mutableStateOf(false) }
-    var facingRight by remember { mutableStateOf(true) }
     var dragRotation by remember { mutableFloatStateOf(0f) }
     val petCoordinates = remember { mutableStateOf<LayoutCoordinates?>(null) }
     var dragLastRoot by remember { mutableStateOf<Offset?>(null) }
@@ -208,7 +207,6 @@ fun InputPet(
                     }
                 }
                 if (abs(targetX - startX) < with(density) { 8.dp.toPx() }) continue
-                facingRight = targetX > startX
                 walking = true
                 val distanceDp = with(density) { abs(targetX - startX).toDp().value }
                 val durationMs = ((distanceDp / 58f) * 1000f).toLong().coerceIn(700L, 2600L)
@@ -277,7 +275,6 @@ fun InputPet(
             collapsedX
         }
         val petY = (if (expanded) groundY - lift else collapsedY) - hopPx + bobPx
-        val facingScale = if (expanded && !facingRight) -1f else 1f
         val petHazeModifier = if (hazeState != null) {
             Modifier.hazeSource(state = hazeState, zIndex = 2f)
         } else {
@@ -318,7 +315,6 @@ fun InputPet(
                             dragging = true
                             dragRotation = 0f
                             walking = false
-                            facingRight = true
                             dragLastRoot = petCoordinates.value?.localToRoot(offset) ?: offset
                             currentOnDraggingChange(true)
                         },
@@ -351,7 +347,7 @@ fun InputPet(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        scaleX = facingScale * baseScaleX
+                        scaleX = baseScaleX
                         scaleY = baseScaleY
                         rotationZ = rotation
                         transformOrigin = TransformOrigin(0.5f, 1f)
