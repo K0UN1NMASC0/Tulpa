@@ -1,6 +1,5 @@
 package me.rerere.rikkahub.data.ai.transformers
 
-import kotlinx.datetime.LocalDateTime
 import me.rerere.ai.core.MessageRole
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
@@ -8,6 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDateTime
 
 class DynamicContextInjectionTest {
     private fun message(role: MessageRole, text: String) = UIMessage(
