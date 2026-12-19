@@ -1103,7 +1103,7 @@ private fun DrawerProfileCard(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 8.dp)
+            .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 24.dp)
     ) {
         val cardWidth = maxWidth
         // 背景框比盘子高一截，盘子放在中间偏下并轻微探出下沿，上方留出背景图位置
@@ -1134,7 +1134,7 @@ private fun DrawerProfileCard(
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .offset(y = 12.dp)
+                .offset(y = 28.dp)
                 .width(plateWidth)
                 .height(plateHeight),
         ) {
