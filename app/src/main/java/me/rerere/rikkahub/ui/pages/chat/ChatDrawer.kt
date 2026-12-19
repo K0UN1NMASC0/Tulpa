@@ -3,7 +3,6 @@ package me.rerere.rikkahub.ui.pages.chat
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.rotate
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.net.toUri
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -168,7 +167,7 @@ fun ChatDrawerContent(
     )
 
     val profileImagePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
+        contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         val tempFile = File(
@@ -289,9 +288,7 @@ fun ChatDrawerContent(
                 onAnniversarySet = { date -> vm.updateSettings(settings.copy(anniversaryDate = date)) },
                 profileImage = settings.displaySetting.drawerProfileImage,
                 onPickProfileImage = {
-                    profileImagePicker.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                    )
+                    profileImagePicker.launch(arrayOf("image/*"))
                 },
                 showUserAvatarEditBadge = false,
             )
@@ -1079,7 +1076,7 @@ private fun MemoryRow(
 /** 盘子素材（已裁到盘子内容 + 顶部留白）的宽高比，让头像位置可预测 */
 private const val PLATE_ASPECT = 752f / 534f
 /** 顶部背景卡片的宽高比，也用作选图后的固定裁剪比例 */
-private const val PROFILE_CARD_ASPECT = 1.44f
+private const val PROFILE_CARD_ASPECT = 1.58f
 /** 盘子是白瓷，文字用固定暖深色；否则深色主题下白字压白盘会看不见 */
 private val PlateTextStrong = Color(0xFF5E4A43)
 private val PlateTextWeak = Color(0xFF8C766C)
@@ -1137,7 +1134,7 @@ private fun DrawerProfileCard(
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .offset(y = 6.dp)
+                .offset(y = 12.dp)
                 .width(plateWidth)
                 .height(plateHeight),
         ) {

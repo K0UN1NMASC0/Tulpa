@@ -425,7 +425,6 @@ private fun ChatPageContent(
             },
             containerColor = Color.Transparent,
         ) { innerPadding ->
-            val petBottomPadding = innerPadding.calculateBottomPadding() - 20.dp
             Box(modifier = Modifier.fillMaxSize()) {
                 ChatList(
                     innerPadding = innerPadding,
@@ -503,13 +502,17 @@ private fun ChatPageContent(
                     },
                 )
                 InputPet(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(
-                            end = 18.dp,
-                            bottom = if (petBottomPadding > 0.dp) petBottomPadding else 0.dp,
+                    topInset = innerPadding.calculateTopPadding(),
+                    bottomInset = innerPadding.calculateBottomPadding(),
+                    hazeState = hazeState,
+                    petType = setting.displaySetting.inputPetType,
+                    onPetTypeChange = { type ->
+                        vm.updateSettings(
+                            setting.copy(
+                                displaySetting = setting.displaySetting.copy(inputPetType = type)
+                            )
                         )
-                        .hazeSource(state = hazeState, zIndex = 2f),
+                    },
                 )
             }
         }
