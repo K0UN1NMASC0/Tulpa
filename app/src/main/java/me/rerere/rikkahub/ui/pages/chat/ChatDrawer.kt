@@ -92,7 +92,6 @@ import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.data.model.Avatar
 import androidx.compose.foundation.layout.height
-import me.rerere.ai.core.MessageRole
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.datastore.GlassStyle
 import me.rerere.rikkahub.data.datastore.Settings
@@ -211,15 +210,6 @@ fun ChatDrawerContent(
     // Menu popup 状态
     var showMenuPopup by remember { mutableStateOf(false) }
 
-    // 今天对方回复了多少次（按消息条数算，不按气泡数）
-    val todayAiCount = remember(current) {
-        val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
-        current.messageNodes.count { node ->
-            val message = node.messages.getOrNull(node.selectIndex)
-            message != null && message.role == MessageRole.ASSISTANT && message.createdAt.date == today
-        }
-    }
-
     ModalDrawerSheet(
         modifier = Modifier.width(300.dp)
     ) {
@@ -258,7 +248,6 @@ fun ChatDrawerContent(
                         Screen.AssistantDetail(id = settings.getCurrentAssistant().id.toString())
                     )
                 },
-                todayCount = todayAiCount,
                 anniversaryDate = settings.anniversaryDate,
                 onAnniversarySet = { date -> vm.updateSettings(settings.copy(anniversaryDate = date)) },
                 profileImage = settings.displaySetting.drawerProfileImage,
@@ -684,20 +673,19 @@ fun ChatDrawerContent(
 
 @Composable
 private fun DrawerActions(navController: Navigator) {
-    Column {
-        // 搜索入口
-        Surface(
-            onClick = { navController.navigate(Screen.MessageSearch) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp),
-            shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-        ) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                    .clickable { navController.navigate(Screen.MessageSearch) }
+                    .padding(start = 8.dp, end = 44.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -713,35 +701,28 @@ private fun DrawerActions(navController: Navigator) {
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             }
-        }
 
-        // 历史记录入口
-        Surface(
-            onClick = { navController.navigate(Screen.History) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp),
-            shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-        ) {
-            Row(
+            // 历史记录入口收进搜索栏右侧，省出原来的一整行
+            Surface(
+                onClick = { navController.navigate(Screen.History) },
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 4.dp)
+                    .size(32.dp),
+                shape = CircleShape,
+                color = Color.Transparent,
             ) {
-                Icon(
-                    imageVector = HugeIcons.TransactionHistory,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = stringResource(R.string.chat_page_history),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+                Box(
+                    modifier = Modifier.size(32.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = HugeIcons.TransactionHistory,
+                        contentDescription = stringResource(R.string.chat_page_history),
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
             }
         }
     }
@@ -964,13 +945,14 @@ private fun AnniversaryRow(
         Icon(
             painter = painterResource(R.drawable.ic_heart),
             contentDescription = null,
-            modifier = Modifier.size(13.dp),
+            modifier = Modifier.size(14.dp),
             tint = MaterialTheme.colorScheme.primary,
         )
         Text(
             text = if (days != null && days > 0) "与你相遇第 $days 天" else "点此设置相遇纪念日",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+            style = MaterialTheme.typography.labelMedium,
+            lineHeight = 16.sp,
+            color = PlateTextWeak,
         )
     }
     if (showDialog) {
@@ -1064,9 +1046,8 @@ private val PlateTextStrong = Color(0xFF5E4A43)
 private val PlateTextWeak = Color(0xFF8C766C)
 
 /**
- * 侧栏头像卡片：助手与用户的头像并排「坐在」盘子上（对齐洛卡 2026-12-12 给的示意图），
- * 名字与「今天聊了 N 句」压在盘子内，用暖深色保证白瓷上可读。
- * 2026-12-12 晚：整块缩到约七成；点助手头像进助手编辑页（替代原来下面的助手选择器）。
+ * 侧栏头像卡片：助手与用户的头像并排「坐在」盘子上，头像和盘子居中偏下放在圆角背景框内。
+ * 名字与相遇纪念日压在盘子内，用暖深色保证白瓷上可读；点击背景框可自定义图片。
  */
 @Composable
 private fun DrawerProfileCard(
@@ -1077,7 +1058,6 @@ private fun DrawerProfileCard(
     onUpdateUserAvatar: (Avatar) -> Unit,
     onEditNickname: () -> Unit,
     onEditAssistant: () -> Unit,
-    todayCount: Int,
     anniversaryDate: String,
     onAnniversarySet: (String) -> Unit,
     profileImage: String,
@@ -1087,20 +1067,23 @@ private fun DrawerProfileCard(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .padding(horizontal = 4.dp, vertical = 4.dp)
     ) {
-        val plateWidth = maxWidth * 0.60f
+        val cardWidth = maxWidth
+        // 背景框比盘子高一截，盘子放在中间偏下，上方留出背景图位置
+        val cardHeight = cardWidth / 1.37f
+        val plateWidth = cardWidth * 0.66f
         val plateHeight = plateWidth / PLATE_ASPECT
-        val avatarSize = plateWidth * 0.26f
+        val avatarSize = plateWidth * 0.38f
         // 卡片背后的圆角长方形背景，点击可替换自定义图片
         Box(
             modifier = Modifier
                 .align(Alignment.Center)
-                .width(plateWidth + 28.dp)
-                .height(plateHeight + 24.dp)
-                .clip(RoundedCornerShape(20.dp))
+                .width(cardWidth)
+                .height(cardHeight)
+                .clip(RoundedCornerShape(22.dp))
                 .clickable(onClick = onPickProfileImage)
-                .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
         ) {
             if (profileImage.isNotBlank()) {
                 AsyncImage(
@@ -1109,80 +1092,71 @@ private fun DrawerProfileCard(
                     modifier = Modifier.matchParentSize(),
                     contentScale = ContentScale.Crop,
                 )
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .background(Color.Black.copy(alpha = 0.12f))
-                )
             }
-        }
-        Box(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .width(plateWidth)
-                .height(plateHeight),
-        ) {
-            Image(
-                painter = painterResource(R.drawable.plate_1),
-                contentDescription = null,
-                modifier = Modifier.matchParentSize(),
-                contentScale = ContentScale.FillBounds,
-            )
-            Column(
+            // 盘子 + 头像：水平居中，垂直方向中间偏下
+            Box(
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(horizontal = 12.dp)
-                    .padding(top = plateHeight * 0.04f),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(0.dp),
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = cardHeight * 0.04f)
+                    .width(plateWidth)
+                    .height(plateHeight),
             ) {
-                // 两个头像并排相切，坐在盘子内沿偏上的位置
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(0.dp),
-                ) {
-                    UIAvatar(
-                        name = assistantName,
-                        value = assistantAvatar,
-                        onClick = onEditAssistant,
-                        modifier = Modifier.size(avatarSize),
-                    )
-                    UIAvatar(
-                        name = userName,
-                        value = userAvatar,
-                        onUpdate = onUpdateUserAvatar,
-                        showEditIndicator = showUserAvatarEditBadge,
-                        modifier = Modifier.size(avatarSize),
-                    )
-                }
-                Spacer(Modifier.height(plateHeight * 0.035f))
-                Row(
+                Image(
+                    painter = painterResource(R.drawable.plate_1),
+                    contentDescription = null,
+                    modifier = Modifier.matchParentSize(),
+                    contentScale = ContentScale.FillBounds,
+                )
+                Column(
                     modifier = Modifier
-                        .clip(MaterialTheme.shapes.small)
-                        .clickable { onEditNickname() }
-                        .padding(horizontal = 6.dp, vertical = 1.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        .align(Alignment.TopCenter)
+                        .padding(horizontal = 12.dp)
+                        .padding(top = plateHeight * 0.03f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(0.dp),
                 ) {
-                    Text(
-                        text = "$assistantName · $userName",
-                        style = MaterialTheme.typography.labelMedium,
-                        lineHeight = 16.sp,
-                        color = PlateTextStrong,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
+                    // 两个头像并排相切，坐在盘子内沿
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(0.dp),
+                    ) {
+                        UIAvatar(
+                            name = assistantName,
+                            value = assistantAvatar,
+                            onClick = onEditAssistant,
+                            modifier = Modifier.size(avatarSize),
+                        )
+                        UIAvatar(
+                            name = userName,
+                            value = userAvatar,
+                            onUpdate = onUpdateUserAvatar,
+                            showEditIndicator = showUserAvatarEditBadge,
+                            modifier = Modifier.size(avatarSize),
+                        )
+                    }
+                    Spacer(Modifier.height(plateHeight * 0.04f))
+                    Row(
+                        modifier = Modifier
+                            .clip(MaterialTheme.shapes.small)
+                            .clickable { onEditNickname() }
+                            .padding(horizontal = 6.dp, vertical = 1.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = "$assistantName · $userName",
+                            style = MaterialTheme.typography.titleSmall,
+                            lineHeight = 18.sp,
+                            color = PlateTextStrong,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                    }
+                    AnniversaryRow(
+                        anniversaryDate = anniversaryDate,
+                        onSet = onAnniversarySet,
                     )
                 }
-                Text(
-                    text = if (todayCount > 0) "今天聊了 $todayCount 句" else "今天还没说话",
-                    style = MaterialTheme.typography.labelSmall,
-                    lineHeight = 14.sp,
-                    color = PlateTextWeak,
-                )
-                AnniversaryRow(
-                    anniversaryDate = anniversaryDate,
-                    onSet = onAnniversarySet,
-                )
             }
         }
     }
