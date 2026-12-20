@@ -90,7 +90,7 @@ private enum class PetKind(
  *
  * 两只兔子各自是独立图层、各自移动和互动，不共享位置与动画。
  * 收起时躲在输入框背后、只探出头，由输入框毛玻璃把身子糊掉；点任意一只展开成完整全身，
- * 脱离输入框、停在输入框上方一点的位置，可以各自走路、被戳（跳跃 + 爱心）、
+ * 脚底贴在输入框上沿站立，可以各自走路、被戳（跳跃 + 爱心）、
  * 被单独拎起来拖拽摇晃和松手下落着地。一只被拎走时，另一只会换成专用的反应整图
  * （KK 生气、洛卡哭哭）跳着追，整张换表情才能让眉眼神态和原画风一致。
  */
@@ -124,9 +124,8 @@ fun InputPet(
         val collapsedH = with(density) { CollapsedHeight.toPx() }
         val expandedH = with(density) { ExpandedHeight.toPx() }
         val collapsedY = inputTop + with(density) { 20.dp.toPx() } - collapsedH
-        // 展开后停在输入框上方，留出一点距离，不贴在输入框上
-        val groundGap = with(density) { 18.dp.toPx() }
-        val groundY = (inputTop - groundGap - expandedH).coerceAtLeast(topBound)
+        // 展开后脚底贴着输入框上沿站立（宠物图已裁掉透明边，图层底边就是脚底）。
+        val groundY = petGroundY(inputTop, expandedH, topBound)
 
         val kinds = PetKind.values()
         val collapsedWidths = kinds.map { collapsedH * it.aspectRatio }
@@ -604,4 +603,8 @@ private fun PetActor(
 
 private fun maxLiftOf(groundY: Float, topBound: Float, density: Density): Float {
     return (groundY - topBound - with(density) { 58.dp.toPx() }).coerceAtLeast(0f)
+}
+
+internal fun petGroundY(inputTop: Float, expandedHeight: Float, topBound: Float): Float {
+    return (inputTop - expandedHeight).coerceAtLeast(topBound)
 }
