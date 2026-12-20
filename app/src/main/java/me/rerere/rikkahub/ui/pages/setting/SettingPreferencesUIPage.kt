@@ -166,6 +166,23 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
                         },
                     )
                     item(
+                        headlineContent = { Text("多气泡分条") },
+                        supportingContent = { Text("按回复里的自然换行拆成多个气泡；原文、细分隔线和译文留在同一个气泡内。只对开启后新收到的回复生效。") },
+                        trailingContent = {
+                            Switch(
+                                checked = displaySetting.replyBubbleSplitEnabled,
+                                onCheckedChange = { enabled ->
+                                    updateDisplaySetting(
+                                        displaySetting.copy(
+                                            replyBubbleSplitEnabled = enabled,
+                                            replyBubbleSplitSinceMs = if (enabled) System.currentTimeMillis() else 0L,
+                                        )
+                                    )
+                                }
+                            )
+                        },
+                    )
+                    item(
                         headlineContent = { Text(stringResource(R.string.setting_display_page_bubble_opacity_title)) },
                         supportingContent = {
                             Row(

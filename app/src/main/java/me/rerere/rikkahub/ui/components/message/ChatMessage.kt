@@ -36,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -47,11 +48,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -107,6 +111,7 @@ import me.rerere.rikkahub.ui.theme.LocalChatFontFamily
 import me.rerere.rikkahub.ui.theme.rememberChatFontFamily
 import me.rerere.rikkahub.ui.theme.extendColors
 import me.rerere.rikkahub.utils.JsonInstant
+import me.rerere.rikkahub.utils.BubbleSplit
 import me.rerere.rikkahub.utils.StickerContentBlock
 import me.rerere.rikkahub.utils.StickerRef
 import me.rerere.rikkahub.utils.StickerTags
@@ -154,14 +159,30 @@ fun ChatMessage(
     var showActionsSheet by remember { mutableStateOf(false) }
     var showSelectCopySheet by remember { mutableStateOf(false) }
     var showActionsMenu by remember { mutableStateOf(false) }
+    var bubbleBounce by remember { mutableStateOf<BubbleBounce?>(null) }
+    var bounceNonce by remember { mutableIntStateOf(0) }
+    val bubbleBounds = remember { mutableMapOf<Int, Rect>() }
+    var chatCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val navController = LocalNavController.current
     val context = LocalContext.current
     val colorScheme = MaterialTheme.colorScheme
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .onGloballyPositioned { chatCoordinates = it }
             .pointerInput(message) {
-                detectTapGestures(onLongPress = { showActionsMenu = true })
+                detectTapGestures(onLongPress = { pressOffset ->
+                    showActionsMenu = true
+                    // 长按落在哪个气泡上，就只让那一个气泡回弹
+                    val rootPoint = chatCoordinates?.localToRoot(pressOffset)
+                    val hitKey = rootPoint?.let { point ->
+                        bubbleBounds.entries.lastOrNull { it.value.contains(point) }?.key
+                    }
+                    if (hitKey != null) {
+                        bounceNonce += 1
+                        bubbleBounce = BubbleBounce(hitKey, bounceNonce)
+                    }
+                })
             },
         horizontalAlignment = if (message.role == MessageRole.USER) Alignment.End else Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -206,6 +227,9 @@ fun ChatMessage(
                 onToolAnswer = onToolAnswer,
                 onUserMessageClick = if (message.role == MessageRole.USER) onEdit else null,
                 onLongPressMessage = { showActionsMenu = true },
+                bubbleBounce = bubbleBounce,
+                onBubbleBoundsChanged = { bubbleKey, bounds -> bubbleBounds[bubbleKey] = bounds },
+                onBubbleDisposed = { bubbleKey -> bubbleBounds.remove(bubbleKey) },
             )
 
 
@@ -327,6 +351,9 @@ private fun MessagePartsBlock(
     onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
     onUserMessageClick: (() -> Unit)? = null,
     onLongPressMessage: (() -> Unit)? = null,
+    bubbleBounce: BubbleBounce? = null,
+    onBubbleBoundsChanged: (Int, Rect) -> Unit = { _, _ -> },
+    onBubbleDisposed: (Int) -> Unit = {},
 ) {
     val context = LocalContext.current
     val contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
@@ -446,48 +473,55 @@ private fun MessagePartsBlock(
                         val textContent = @Composable {
                             if (role == MessageRole.USER) {
                                 val blocks = remember(part.text) { StickerTags.blocks(part.text) }
-                                Surface(
-                                    modifier = Modifier
-                                        .animateContentSize()
-                                        .combinedClickable(
-                                            onClick = { onUserMessageClick?.invoke() },
-                                            onLongClick = { onLongPressMessage?.invoke() },
-                                        ),
-                                    shape = userBubbleShape,
-                                    color = userBubbleColor,
-                                    border = bubbleBorder,
+                                BubbleJelly(
+                                    bubbleKey = block.index * 1000,
+                                    bounce = bubbleBounce,
+                                    onBoundsChanged = onBubbleBoundsChanged,
+                                    onDisposed = onBubbleDisposed,
                                 ) {
-                                    Column(
-                                        modifier = Modifier.padding(8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    Surface(
+                                        modifier = Modifier
+                                            .animateContentSize()
+                                            .combinedClickable(
+                                                onClick = { onUserMessageClick?.invoke() },
+                                                onLongClick = { onLongPressMessage?.invoke() },
+                                            ),
+                                        shape = userBubbleShape,
+                                        color = userBubbleColor,
+                                        border = bubbleBorder,
                                     ) {
-                                        blocks.forEach { block ->
-                                            when (block) {
-                                                is StickerContentBlock.Text -> MarkdownBlock(
-                                                    content = block.text.replaceRegexes(
-                                                        assistant = assistant,
-                                                        scope = AssistantAffectScope.USER,
-                                                        visual = true,
-                                                    ),
-                                                    style = userTextStyle,
-                                                    onClickCitation = handleClickCitation,
-                                                )
+                                        Column(
+                                            modifier = Modifier.padding(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            blocks.forEach { block ->
+                                                when (block) {
+                                                    is StickerContentBlock.Text -> MarkdownBlock(
+                                                        content = block.text.replaceRegexes(
+                                                            assistant = assistant,
+                                                            scope = AssistantAffectScope.USER,
+                                                            visual = true,
+                                                        ),
+                                                        style = userTextStyle,
+                                                        onClickCitation = handleClickCitation,
+                                                    )
 
-                                                is StickerContentBlock.Stickers -> {
-                                                    if (blocks.size == 1) {
-                                                        StickerRunRow(
-                                                            refs = block.refs,
-                                                            quickMessages = settings.quickMessages,
-                                                            imageSize = 150.dp,
-                                                            scaleMultiple = true,
-                                                        )
-                                                    } else {
-                                                        StickerRunRow(
-                                                            refs = block.refs,
-                                                            quickMessages = settings.quickMessages,
-                                                            imageSize = 100.dp,
-                                                            scaleMultiple = false,
-                                                        )
+                                                    is StickerContentBlock.Stickers -> {
+                                                        if (blocks.size == 1) {
+                                                            StickerRunRow(
+                                                                refs = block.refs,
+                                                                quickMessages = settings.quickMessages,
+                                                                imageSize = 150.dp,
+                                                                scaleMultiple = true,
+                                                            )
+                                                        } else {
+                                                            StickerRunRow(
+                                                                refs = block.refs,
+                                                                quickMessages = settings.quickMessages,
+                                                                imageSize = 100.dp,
+                                                                scaleMultiple = false,
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }
@@ -525,29 +559,66 @@ private fun MessagePartsBlock(
                                 } else {
                                     MaterialTheme.colorScheme.onSurface
                                 }
-                                val translationColor = resolvedTextColor.copy(alpha = 0.85f)
-
-                                // Wrap in Column so main bubble renders ABOVE voice bubble
-                                Column {
-                                    RenderAiTextSegment(
-                                        text = textClean,
-                                        showBubble = settings.displaySetting.showAssistantBubble,
-                                        bubbleShape = aiBubbleShape,
-                                        bubbleColor = aiBubbleColor,
-                                        bubbleBorder = bubbleBorder,
-                                        textStyle = aiTextStyle,
-                                        assistant = assistant,
-                                        quickMessages = settings.quickMessages,
-                                        handleClickCitation = handleClickCitation,
-                                        translation = effectiveTranslation,
-                                        dividerColor = if (settings.displaySetting.showAssistantBubble) {
-                                            dividerColor
-                                        } else {
-                                            Color.Unspecified
-                                        },
-                                        translationColor = translationColor,
-                                        loading = loading,
+                                val translationColor = resolvedTextColor.copy(alpha = 0.78f)
+                                val canSplit = settings.displaySetting.replyBubbleSplitEnabled &&
+                                    BubbleSplit.isEligible(
+                                        messageCreatedAtMs = messageCreatedAtMs,
+                                        enabledSinceMs = settings.displaySetting.replyBubbleSplitSinceMs,
                                     )
+                                val bubbleSegments = remember(textClean, effectiveTranslation, canSplit) {
+                                    if (canSplit) {
+                                        BubbleSplit.splitWithTranslation(textClean, effectiveTranslation)
+                                    } else {
+                                        listOf(
+                                            BubbleSplit.Segment(
+                                                original = textClean,
+                                                translation = effectiveTranslation?.takeIf { it.isNotBlank() },
+                                            )
+                                        )
+                                    }
+                                }
+                                // 流式生成中、或刚刚到达的消息才逐个「跳出来」；往上翻旧消息不重播
+                                val popAnimate = loading || (
+                                    messageCreatedAtMs > 0L &&
+                                        System.currentTimeMillis() - messageCreatedAtMs < 8_000L
+                                    )
+
+                                // 每个分条气泡各自渲染、各自回弹；语音块排在它们下面
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    bubbleSegments.forEachIndexed { segmentIndex, segment ->
+                                        val bubbleKey = block.index * 1000 + segmentIndex
+                                        BubblePopIn(
+                                            index = segmentIndex,
+                                            animate = popAnimate,
+                                        ) {
+                                            BubbleJelly(
+                                                bubbleKey = bubbleKey,
+                                                bounce = bubbleBounce,
+                                                onBoundsChanged = onBubbleBoundsChanged,
+                                                onDisposed = onBubbleDisposed,
+                                            ) {
+                                                RenderAiTextSegment(
+                                                    text = segment.original,
+                                                    showBubble = settings.displaySetting.showAssistantBubble,
+                                                    bubbleShape = aiBubbleShape,
+                                                    bubbleColor = aiBubbleColor,
+                                                    bubbleBorder = bubbleBorder,
+                                                    textStyle = aiTextStyle,
+                                                    assistant = assistant,
+                                                    quickMessages = settings.quickMessages,
+                                                    handleClickCitation = handleClickCitation,
+                                                    translation = segment.translation,
+                                                    dividerColor = if (settings.displaySetting.showAssistantBubble) {
+                                                        dividerColor
+                                                    } else {
+                                                        Color.Unspecified
+                                                    },
+                                                    translationColor = translationColor,
+                                                    loading = loading,
+                                                )
+                                            }
+                                        }
+                                    }
 
                                 // Render voice bubble below the main bubble if voice block exists
                                 if (voiceContent != null) {
@@ -787,7 +858,7 @@ private fun MessagePartsBlock(
 /**
  * 渲染 AI 文本内容。
  *
- * 一条消息只画一个气泡，内部按原始顺序渲染文本块/表情包块：
+ * 一个气泡内按原始顺序渲染文本块/表情包块（一条回复可能被 BubbleSplit 分成多个气泡，每个气泡各自调用它）：
  * - 文本块用 MarkdownBlock，连续表情包合成一个横排，位置保持在标签原本出现的位置
  * - 译文固定放在同一气泡内部最下方：原文/表情 → 分隔线 → 译文（小一号、浅一点）
  */
@@ -817,9 +888,9 @@ private fun RenderAiTextSegment(
     val resolvedTranslationColor = if (translationColor != Color.Unspecified) {
         translationColor
     } else if (textStyle.color != Color.Unspecified) {
-        textStyle.color.copy(alpha = 0.85f)
+        textStyle.color.copy(alpha = 0.78f)
     } else {
-        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
     }
     val resolvedDividerColor = if (dividerColor != Color.Unspecified) {
         dividerColor
@@ -866,7 +937,7 @@ private fun RenderAiTextSegment(
             color = bubbleColor,
             border = bubbleBorder,
         ) {
-            Box(modifier = Modifier.padding(8.dp)) {
+            Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                 content()
             }
         }
@@ -888,7 +959,7 @@ private fun AiTranslationContent(
     AiTranslationDivider(color = dividerColor)
     MarkdownBlock(
         content = translation,
-        // 译文字号 0.9em、不透明度 0.85（跟小手机2 的 .bilingual-translation 一致）
+        // 译文字号 0.9em、不透明度 0.78，比原文小一号浅一点
         style = textStyle.copy(
             fontSize = textStyle.fontSize * 0.9f,
             color = translationColor,
@@ -898,7 +969,7 @@ private fun AiTranslationContent(
 }
 
 /**
- * 原文与译文之间的装饰分隔线：细线一路延到气泡右边。
+ * 原文与译文之间的装饰分隔线：一条很细很淡的横线，一路延到气泡右边。
  * 颜色由调用方按气泡底色明暗计算，深色/浅色气泡上都看得见。
  */
 @Composable
@@ -906,7 +977,7 @@ private fun AiTranslationDivider(color: Color, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp)
+            .padding(vertical = 3.dp)
             .height(1.dp)
             .background(color)
     )
