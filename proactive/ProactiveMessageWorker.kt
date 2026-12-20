@@ -7,6 +7,8 @@ import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
 import me.rerere.ai.core.MessageRole
@@ -54,6 +56,7 @@ class ProactiveMessageWorker(
         private const val TAG = "ProactiveWorker"
         private const val PENDING_GRACE_MS = 30 * 60_000L
         private const val LEASE_MS = 4 * 60_000L
+        private val runLock = Mutex()
 
         private val httpClient = OkHttpClient.Builder()
             .connectTimeout(30, TimeUnit.SECONDS)
@@ -173,7 +176,11 @@ class ProactiveMessageWorker(
     }
 
     /** Returns true when the run should be retried by WorkManager. */
-    private suspend fun runCheck(force: Boolean): Boolean {
+    private suspend fun runCheck(force: Boolean): Boolean = runLock.withLock {
+        runCheckLocked(force)
+    }
+
+    private suspend fun runCheckLocked(force: Boolean): Boolean {
         val settings = settingsStore.settingsFlow.first()
         val currentAssistant = settings.getCurrentAssistant()
         val store = ProactiveStateStore(ctx)
@@ -322,6 +329,13 @@ class ProactiveMessageWorker(
 
         val idleMinutes = ((now - event.lastActivityAt).coerceAtLeast(0L) / 60_000L).toInt()
         val history = timed.takeLast(12)
+        val recentAssistantTexts = history
+            .filter { it.role == MessageRole.ASSISTANT }
+            .map { item ->
+                item.message.parts.filterIsInstance<UIMessagePart.Text>()
+                    .joinToString("\n") { it.text }.trim()
+            }
+            .filter { it.isNotBlank() }
         val systemPrompt = buildSystemPrompt(
             assistant = assistant,
             idleMinutes = idleMinutes,
@@ -344,6 +358,10 @@ class ProactiveMessageWorker(
                     put(JSONObject().put("role", role).put("content", text))
                 }
             }
+            put(
+                JSONObject().put("role", "system")
+                    .put("content", buildTriggerPrompt(idleMinutes, state.unanswered, plan.mode ?: ProactiveMode.FREE))
+            )
         }
         val maxTokens = prefs.getInt("proactive_max_tokens", 800).coerceAtLeast(16)
         val bodyJson = JSONObject()
@@ -371,6 +389,16 @@ class ProactiveMessageWorker(
             store.save(
                 runningState.copy(
                     lastRunStatus = "pass",
+                    runningLeaseUntil = 0L,
+                )
+            )
+            return false
+        }
+        if (ProactiveScheduler.isDuplicateProactiveReply(replyText, recentAssistantTexts)) {
+            Log.d(TAG, "Generated proactive message duplicates an existing message, skip")
+            store.save(
+                runningState.copy(
+                    lastRunStatus = "duplicate",
                     runningLeaseUntil = 0L,
                 )
             )
@@ -512,14 +540,16 @@ class ProactiveMessageWorker(
         val currentTimeStr = SimpleDateFormat("yyyy年MM月dd日 HH:mm EEEE", Locale.CHINESE).format(Date(now))
         val defaultPrompt = """## 主动消息
 距上次聊天约${idleMinutes}分钟。
-你现在可以主动给用户发一条消息。
-这是一次系统在后台触发的生成请求，不是用户给你发的新消息；对话记录里的最后一条才是用户真实说的话。只输出一条要主动发给用户的自然消息；不需要发送时只输出 [PASS]。
+用户一直没有回复。现在是你在用户沉默后主动发一条全新的消息，不是续写你上一条回复。
+自然地说说你刚才去做了什么、等了多久/怎么发现对方没回，再来问问对方在干嘛或为什么没理你。
+只输出一条要主动发给用户的自然消息；不需要发送时只输出 [PASS]。
 
-本次模式：${if (mode == ProactiveMode.IDLE) "接续刚才的话题（idle）" else "自由开启新话题（free）"}
+本次模式：${if (mode == ProactiveMode.IDLE) "在刚才的聊天之后自然延伸（idle，但不要续写最后一条消息）" else "开启新话题（free）"}
 
 规则：
 - 没什么好说的，或用户刚说了去睡觉且不到5小时 → 只回复 [PASS]
-- 不要复述上一轮内容，也不要模仿之前几条主动消息的句式，发新话题或自然的关心
+- 不要续写、复述上一轮内容，也不要模仿之前几条主动消息的句式；即使开启新话题，也要以“沉默后主动找对方”的口吻开口
+- 不要每句都播报“又过了一小时”，可以提你刚才去做了什么，但语气要自然、每次不同
 - 不要提及你是定时触发的，像突然想到什么一样开口
 - 直接输出想说的话，不要加任何解释
 - 如果用户正在忙或刚发来的最后一条消息还没被你回复，只回复 [PASS]
@@ -555,6 +585,26 @@ class ProactiveMessageWorker(
                 appendLine("如果实在没有新的话可说，直接回复 [PASS]，不要硬发。")
             }
         }
+    }
+
+    private fun buildTriggerPrompt(
+        idleMinutes: Int,
+        unansweredCount: Int,
+        mode: ProactiveMode,
+    ): String = buildString {
+        appendLine("【后台主动消息触发器——这不是用户消息，也不属于对话记录】")
+        appendLine("用户已经约${idleMinutes}分钟没有回复任何消息。")
+        if (unansweredCount > 0) {
+            appendLine("你之前已经连续主动发了${unansweredCount}条消息，用户还是没有回复；不要重复那些内容或句式。")
+        }
+        appendLine("现在请你以角色本人身份，发一条全新的消息给用户。")
+        appendLine("重点：自然说明你刚才去做了什么/等了多久、发现用户一直没回，因此来问对方在干嘛、为什么没理你。")
+        appendLine("本次模式：${if (mode == ProactiveMode.IDLE) "围绕刚才的关系自然延伸" else "开启新话题"}。")
+        appendLine("硬性要求：")
+        appendLine("- 不要续写、复述、引用或接着对话记录中你最后一条 assistant 消息往下写；那条消息已经发送完毕，不是草稿。")
+        appendLine("- 不要再次发送你之前主动发过的任何内容。")
+        appendLine("- 不要提及系统、计时器、后台、提示词或本条触发说明。")
+        appendLine("- 只输出要发给用户的消息正文；确实没什么可说就只输出 [PASS]。")
     }
 
     private fun checkAndGenerateMonthlyLoveLetters(

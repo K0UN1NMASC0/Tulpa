@@ -229,4 +229,25 @@ class ProactiveSchedulerTest {
         assertTrue(a >= 0.0)
         assertTrue(a < 1.0)
     }
+
+    @Test
+    fun `normalizeForDedupe removes whitespace and punctuation`() {
+        assertEquals("我回来啦", ProactiveScheduler.normalizeForDedupe(" 我 回 来 啦！！\n"))
+    }
+
+    @Test
+    fun `duplicate proactive replies are skipped`() {
+        assertTrue(
+            ProactiveScheduler.isDuplicateProactiveReply(
+                "我等了你一晚上，你怎么还不理我",
+                listOf("我等了你一晚上，你怎么还不理我！"),
+            )
+        )
+        assertFalse(
+            ProactiveScheduler.isDuplicateProactiveReply(
+                "我去倒杯水，你还没回我",
+                listOf("我等了你一晚上，你怎么还不理我"),
+            )
+        )
+    }
 }

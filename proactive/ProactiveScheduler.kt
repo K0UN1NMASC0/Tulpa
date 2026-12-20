@@ -160,4 +160,14 @@ object ProactiveScheduler {
         val value = hash ushr 11
         return value.toDouble() / 9007199254740992.0
     }
+
+    /** 归一化后用于拦截主动消息完全重复（去空白、标点和表情）。 */
+    fun normalizeForDedupe(text: String): String =
+        text.filter { it.isLetterOrDigit() }.lowercase()
+
+    fun isDuplicateProactiveReply(reply: String, recentAssistantTexts: List<String>): Boolean {
+        val normalized = normalizeForDedupe(reply)
+        if (normalized.isBlank()) return true
+        return recentAssistantTexts.any { normalizeForDedupe(it) == normalized }
+    }
 }
