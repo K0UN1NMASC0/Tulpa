@@ -8,24 +8,89 @@ package me.rerere.rikkahub.utils
  * 生成时追加到 system prompt 尾部，聊天页不渲染。
  *
  * 设计约束：
- * - 摘要永远只有一份，越新的内容追加在后面（按时间先后），合并后仍是一段连续日记；
- * - 旧摘要在下一次压缩时不会再作为消息进入模型，所以必须由这里显式拼回去，否则会丢记忆；
+ * - 摘要永远只有一份；再次压缩时让模型把“旧记忆 + 新日记”重写成一篇，而不是简单追加，
+ *   旧的日常细节会在一次次的改写里逐渐淡忘，只留下仍有分量的部分；
+ * - 旧摘要在下一次压缩时不会再作为消息进入模型，所以必须作为上下文显式交给模型重写；
  * - 注入块是纯静态文本：同一份摘要每次生成的 system 尾部完全一致，不破坏 prompt 缓存。
  */
 object ConversationMemory {
 
     /**
-     * 合并「已有记忆」与「本次压缩新生成的日记」，按时间先后用空行连接。
-     * 任一侧为空白时自动跳过，不会留下多余空行。
+     * 已有的长期记忆 + 本次新生成的日记，是否需要调用模型重写成一篇。
+     *
+     * 只有一段新日记、且之前没有记忆时，直接使用即可；其余情况都必须重写，
+     * 否则旧记忆和新日记会变成两段并排的文字（用户需要手动删）。
      */
-    fun merge(previous: String, newSummaries: List<String>): String {
-        val parts = buildList {
-            if (previous.isNotBlank()) add(previous.trim())
-            newSummaries.forEach { summary ->
-                if (summary.isNotBlank()) add(summary.trim())
-            }
+    fun needsRewrite(previous: String, newSummaries: List<String>): Boolean {
+        val newCount = newSummaries.count { it.isNotBlank() }
+        return newCount > 0 && (previous.isNotBlank() || newCount > 1)
+    }
+
+    /**
+     * 不需要重写时直接落库的结果：只有一段新日记时取它；没有新日记时保留旧记忆。
+     * 这里绝不把两段不同的日记首尾拼接。
+     */
+    fun directResult(previous: String, newSummaries: List<String>): String {
+        return when {
+            newSummaries.none { it.isNotBlank() } -> previous.trim()
+            else -> newSummaries.firstOrNull { it.isNotBlank() }?.trim().orEmpty()
         }
-        return parts.joinToString("\n\n")
+    }
+
+    /**
+     * 把旧记忆与新日记交给模型，要求重写成一篇“会淡忘的记忆”。
+     */
+    fun buildRewritePrompt(
+        previous: String,
+        newSummaries: List<String>,
+        targetTokens: Int,
+        additionalContext: String = "",
+    ): String {
+        val newEntries = newSummaries
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString("\n\n")
+        val extra = if (additionalContext.isNotBlank()) {
+            "\nAdditional instructions from user: ${additionalContext.trim()}\n"
+        } else {
+            ""
+        }
+        val hasPrevious = previous.isNotBlank()
+        val styleReference = if (hasPrevious) "existing memory" else "new diary entries"
+        return buildString {
+            appendLine(
+                """
+                You are maintaining one continuous long-term memory for a companion chat.
+                Rewrite the existing memory and the new diary entries below into ONE memory.
+                Do not append the new entries after the old text, do not keep two versions, and do not repeat the same event twice.
+                Keep the same language, first-person diary voice and date/time heading style as the $styleReference.
+                """.trimIndent()
+            )
+            appendLine()
+            appendLine("How this memory should gradually fade, like a person forgetting over time:")
+            appendLine("- Retell the old memory rather than copying it verbatim; each rewrite should make the oldest ordinary details a little shorter, softer and less specific.")
+            appendLine("- Keep recent events vivid and concrete, with details and feelings.")
+            appendLine("- Compress older events into brief impressions; merge repeated or overlapping events into one.")
+            appendLine("- Let trivial older details disappear (small talk, meals, weather, passing moods, exact wording).")
+            appendLine("- Preserve names, nicknames, promises, boundaries, shared habits, relationship milestones and strong emotions; never invent facts.")
+            appendLine("- If an old detail is no longer worth remembering, omit it instead of keeping stale detail.")
+            appendLine("- Output only the rewritten memory, with no explanation, labels or quotes. The result should read as one seamless diary, never as an old block followed by a new block.")
+            appendLine("- Keep the whole result around $targetTokens tokens or less.")
+            append(extra)
+            appendLine()
+            if (hasPrevious) {
+                appendLine("<existing_memory>")
+                appendLine(previous.trim())
+                appendLine("</existing_memory>")
+                appendLine()
+            } else {
+                appendLine("There is no existing memory yet; merge the new diary entries into one memory.")
+                appendLine()
+            }
+            appendLine("<new_diary>")
+            appendLine(newEntries)
+            appendLine("</new_diary>")
+        }.trimEnd()
     }
 
     /**

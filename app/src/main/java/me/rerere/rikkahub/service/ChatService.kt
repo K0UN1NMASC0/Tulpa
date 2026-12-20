@@ -33,7 +33,9 @@ import me.rerere.ai.core.ReasoningLevel
 import me.rerere.ai.core.Tool
 import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.ModelAbility
+import me.rerere.ai.provider.Provider
 import me.rerere.ai.provider.ProviderManager
+import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.provider.TextGenerationParams
 import me.rerere.ai.ui.ToolApprovalState
 import me.rerere.ai.ui.UIMessage
@@ -855,6 +857,40 @@ class ChatService(
 
     // ---- 压缩对话历史 ----
 
+    /**
+     * 更新长期记忆：
+     * - 首次压缩（旧记忆为空）直接使用新日记；
+     * - 之后每次压缩都把「旧记忆 + 新日记」交给模型重写成一篇，旧细节逐次淡忘，
+     *   而不是把新日记接在旧总结后面（那会留下两段重复内容，还要用户手动删）。
+     */
+    private suspend fun consolidateLongTermMemory(
+        providerHandler: Provider<ProviderSetting>,
+        providerSetting: ProviderSetting,
+        model: Model,
+        previous: String,
+        newSummaries: List<String>,
+        targetTokens: Int,
+        additionalPrompt: String,
+    ): String {
+        if (!ConversationMemory.needsRewrite(previous, newSummaries)) {
+            return ConversationMemory.directResult(previous, newSummaries)
+        }
+
+        val prompt = ConversationMemory.buildRewritePrompt(
+            previous = previous,
+            newSummaries = newSummaries,
+            targetTokens = targetTokens,
+            additionalContext = additionalPrompt,
+        )
+        val result = providerHandler.generateText(
+            providerSetting = providerSetting,
+            messages = listOf(UIMessage.user(prompt)),
+            params = backgroundTextGenerationParams(model),
+        )
+        return result.choices[0].message?.toText()?.trim()?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("Failed to rewrite long-term memory")
+    }
+
     suspend fun compressConversation(
         conversationId: Uuid,
         conversation: Conversation,
@@ -947,9 +983,15 @@ class ChatService(
         }
 
         // 摘要不再插入消息流，改为写进会话级隐藏字段：聊天页看不到气泡，模型仍能“记得”。
-        val mergedSummary = ConversationMemory.merge(
+        // 旧记忆与新日记重写成一篇，旧细节逐次淡忘，避免旧总结后直接接新总结。
+        val mergedSummary = consolidateLongTermMemory(
+            providerHandler = providerHandler,
+            providerSetting = provider,
+            model = model,
             previous = conversation.memorySummary,
             newSummaries = compressedSummaries,
+            targetTokens = targetTokens,
+            additionalPrompt = additionalPrompt,
         )
         val coveredAt = maxOf(
             conversation.summaryCoveredAt,
@@ -1065,9 +1107,14 @@ class ChatService(
                 .awaitAll()
         }
 
-        val mergedSummary = ConversationMemory.merge(
+        val mergedSummary = consolidateLongTermMemory(
+            providerHandler = providerHandler,
+            providerSetting = provider,
+            model = model,
             previous = conversation.memorySummary,
             newSummaries = compressedSummaries,
+            targetTokens = targetTokens,
+            additionalPrompt = additionalPrompt,
         )
         val coveredAt = maxOf(
             conversation.summaryCoveredAt,
