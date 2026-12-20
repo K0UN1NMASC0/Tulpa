@@ -319,14 +319,13 @@ fun ChatDrawerContent(
                 onRegenerateTitle = {
                     vm.generateTitle(it, true)
                 },
-                onDelete = {
-                    vm.deleteConversation(it)
-                    // Refresh the conversation list to immediately remove the deleted item
-                    // This fixes the issue where deleted conversations sometimes remain visible
-                    // until manually clicked (issue #747)
-                    conversations.refresh()
-                    if (it.id == current.id) {
-                        navigateToChatPage(navController)
+                onDelete = { target ->
+                    vm.deleteConversation(target) {
+                        // 等删除真正落库后再刷新，避免先刷到旧列表；此时再跳新聊天，旧 ChatVM 被清理也不影响删除
+                        conversations.refresh()
+                        if (target.id == current.id) {
+                            navigateToChatPage(navController)
+                        }
                     }
                 },
                 onPin = {

@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import me.rerere.rikkahub.AppScope
 import me.rerere.ai.provider.Model
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
@@ -55,6 +56,7 @@ class ChatVM(
     private val settingsStore: SettingsStore,
     private val conversationRepo: ConversationRepository,
     private val chatService: ChatService,
+    private val appScope: AppScope,
     val updateChecker: UpdateChecker,
     // private val analytics: FirebaseAnalytics, // Tulpa: Firebase disabled
     private val filesManager: FilesManager,
@@ -297,9 +299,12 @@ class ChatVM(
         }
     }
 
-    fun deleteConversation(conversation: Conversation) {
-        viewModelScope.launch {
+    fun deleteConversation(conversation: Conversation, onDeleted: () -> Unit = {}) {
+        // 删除可能紧接着会清掉当前 ChatVM（删的是当前窗口时立刻跳新聊天）；
+        // 绑定 viewModelScope 会让删除在跳转时被取消。改用进程级 AppScope，完成后再刷新/跳转。
+        appScope.launch {
             conversationRepo.deleteConversation(conversation)
+            onDeleted()
         }
     }
 

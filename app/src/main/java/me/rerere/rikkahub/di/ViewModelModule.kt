@@ -32,6 +32,7 @@ val viewModelModule = module {
             settingsStore = get(),
             conversationRepo = get(),
             chatService = get(),
+            appScope = get(),
             updateChecker = get(),
             // analytics = get(), // Tulpa: Firebase disabled
             filesManager = get(),
