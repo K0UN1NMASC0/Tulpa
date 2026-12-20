@@ -34,6 +34,7 @@ import me.rerere.ai.ui.limitContext
 import me.rerere.rikkahub.data.ai.transformers.InputMessageTransformer
 import me.rerere.rikkahub.data.ai.transformers.MessageTransformer
 import me.rerere.rikkahub.data.ai.transformers.OutputMessageTransformer
+import me.rerere.rikkahub.data.ai.transformers.appendDynamicContext
 import me.rerere.rikkahub.data.files.FileFolders
 import java.io.File
 import me.rerere.rikkahub.data.ai.transformers.onGenerationFinish
@@ -47,7 +48,6 @@ import me.rerere.rikkahub.data.datastore.findProvider
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.AssistantMemory
 import me.rerere.rikkahub.data.repository.MemoryRepository
-import me.rerere.rikkahub.utils.ConversationMemory
 import me.rerere.rikkahub.utils.applyPlaceholders
 import java.util.Locale
 import kotlin.time.Clock
@@ -385,27 +385,11 @@ class GenerationHandler(
                     append(effectiveSystemPrompt)
                 }
 
-                // 记忆
-                if (assistant.enableMemory) {
-                    appendLine()
-                    append(buildMemoryPrompt(memories = memories))
-                }
+                // 稳定前缀：system prompt 与工具说明逐轮不变，始终放在最前。
                 // 工具prompt
                 tools.forEach { tool ->
                     appendLine()
                     append(tool.systemPrompt(model, messages))
-                }
-                // 会话长期记忆（压缩生成的日记）：只放在 system 尾部，不进消息流、聊天页不渲染。
-                // 同一份摘要每次生成的尾部文本完全一致，因此不会打断 prompt 缓存。
-                val memoryBlock = ConversationMemory.buildSystemBlock(conversationMemorySummary.orEmpty())
-                if (memoryBlock.isNotEmpty()) {
-                    appendLine()
-                    append(memoryBlock)
-                }
-                // 线下见面 / 刚回到线上的回合级提示：只影响当次生成，不写入消息流。
-                if (!runtimeModeInstruction.isNullOrBlank()) {
-                    appendLine()
-                    append(runtimeModeInstruction)
                 }
             }
             if (system.isNotBlank()) add(UIMessage.system(prompt = system))
@@ -420,6 +404,15 @@ class GenerationHandler(
             conversationLorebookIds = conversationLorebookIds,
             processingStatus = processingStatus,
             workspaceCwd = workspaceCwd,
+        ).appendDynamicContext(
+            // 长期记忆、压缩摘要、线下模式回合提示都会随轮变化。
+            // 放到最新用户消息末尾，避免 system 尾部改动让缓存从中间失效。
+            buildVolatilePromptContext(
+                memories = memories,
+                enableMemory = assistant.enableMemory,
+                conversationMemorySummary = conversationMemorySummary,
+                runtimeModeInstruction = runtimeModeInstruction,
+            )
         )
 
         var messages: List<UIMessage> = messages
