@@ -470,10 +470,6 @@ private fun MessagePartsBlock(
                         } else {
                             null
                         }
-                        val showBubbleWings = BubbleWingGeometry.belongsToDefaultStyle(
-                            presetId = bubbleConfig.presetId,
-                            bubbleConfigEnabled = bubbleConfig.enabled,
-                        )
                         val textContent = @Composable {
                             if (role == MessageRole.USER) {
                                 val blocks = remember(part.text) { StickerTags.blocks(part.text) }
@@ -482,10 +478,6 @@ private fun MessagePartsBlock(
                                     bounce = bubbleBounce,
                                     onBoundsChanged = onBubbleBoundsChanged,
                                     onDisposed = onBubbleDisposed,
-                                    modifier = Modifier.bubbleWing(
-                                        anchor = BubbleWingAnchor.End,
-                                        visible = showBubbleWings,
-                                    ),
                                 ) {
                                     Surface(
                                         modifier = Modifier
@@ -604,11 +596,6 @@ private fun MessagePartsBlock(
                                                 bounce = bubbleBounce,
                                                 onBoundsChanged = onBubbleBoundsChanged,
                                                 onDisposed = onBubbleDisposed,
-                                                modifier = Modifier.bubbleWing(
-                                                    anchor = BubbleWingAnchor.Start,
-                                                    visible = showBubbleWings &&
-                                                        settings.displaySetting.showAssistantBubble,
-                                                ),
                                             ) {
                                                 RenderAiTextSegment(
                                                     text = segment.original,
