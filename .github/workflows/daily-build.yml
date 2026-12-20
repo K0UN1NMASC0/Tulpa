@@ -110,6 +110,7 @@ jobs:
         run: |
           ./gradlew :app:testDebugUnitTest --no-configuration-cache \
             --tests "me.rerere.rikkahub.utils.StickerTagsTest" \
+            --tests "me.rerere.rikkahub.utils.BubbleSplitTest" \
             --tests "me.rerere.rikkahub.utils.TranslationLineSplitterTest" \
             --tests "me.rerere.rikkahub.data.ai.transformers.DynamicContextInjectionTest" \
             --tests "me.rerere.rikkahub.data.service.ProactiveSchedulerTest" \

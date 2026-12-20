@@ -29,6 +29,77 @@ class BubbleSplitTest {
     }
 
     @Test
+    fun `inline Japanese line pairs with the immediately following Chinese translation`() {
+        val text = listOf(
+            "へえ、本当に買えたんだ！",
+            "「诶，真的买到了啊！」",
+            "",
+            "他凑近屏幕，看着键盘前的小瓶子。",
+            "",
+            "でも、これでいいの？",
+            "「不过，这样可以吗？」",
+        ).joinToString("\n")
+
+        val result = BubbleSplit.splitWithTranslation(text, null)
+
+        assertEquals(3, result.size)
+        assertEquals(BubbleSplit.Segment("へえ、本当に買えたんだ！", "「诶，真的买到了啊！」"), result[0])
+        assertEquals(BubbleSplit.Segment("他凑近屏幕，看着键盘前的小瓶子。"), result[1])
+        assertEquals(BubbleSplit.Segment("でも、これでいいの？", "「不过，这样可以吗？」"), result[2])
+    }
+
+    @Test
+    fun `translation that quotes a Japanese word is still paired as Chinese`() {
+        val text = "お兄ちゃん\n「……等一下，刚才那声『兄さん』是什么意思？」\n\n他愣了一下。"
+
+        val result = BubbleSplit.splitWithTranslation(text, null)
+
+        assertEquals(
+            listOf(
+                BubbleSplit.Segment("お兄ちゃん", "「……等一下，刚才那声『兄さん』是什么意思？」"),
+                BubbleSplit.Segment("他愣了一下。"),
+            ),
+            result,
+        )
+    }
+
+    @Test
+    fun `inline translation across a blank line is not paired`() {
+        val text = "おはよう\n\n他朝我笑了笑。"
+        val result = BubbleSplit.splitWithTranslation(text, null)
+
+        assertEquals(
+            listOf(
+                BubbleSplit.Segment("おはよう"),
+                BubbleSplit.Segment("他朝我笑了笑。"),
+            ),
+            result,
+        )
+    }
+
+    @Test
+    fun `sticker after inline translation stays its own segment`() {
+        val text = "おはよう\n「早上好」\n\n【表情包:スキ】"
+        val result = BubbleSplit.splitWithTranslation(text, null)
+
+        assertEquals(
+            listOf(
+                BubbleSplit.Segment("おはよう", "「早上好」"),
+                BubbleSplit.Segment("【表情包:スキ】"),
+            ),
+            result,
+        )
+    }
+
+    @Test
+    fun `protected markdown list is not treated as inline translation`() {
+        val text = "- おはよう\n- 早上好"
+        val result = BubbleSplit.splitWithTranslation(text, null)
+
+        assertEquals(listOf(BubbleSplit.Segment(text)), result)
+    }
+
+    @Test
     fun `legacy separator is treated as a line break`() {
         val result = BubbleSplit.splitWithTranslation("晚安【分】想你", null)
         assertEquals(listOf("晚安", "想你"), result.map { it.original })

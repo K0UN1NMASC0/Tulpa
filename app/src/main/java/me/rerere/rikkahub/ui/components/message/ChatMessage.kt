@@ -506,23 +506,11 @@ private fun MessagePartsBlock(
                                                         onClickCitation = handleClickCitation,
                                                     )
 
-                                                    is StickerContentBlock.Stickers -> {
-                                                        if (blocks.size == 1) {
-                                                            StickerRunRow(
-                                                                refs = block.refs,
-                                                                quickMessages = settings.quickMessages,
-                                                                imageSize = 150.dp,
-                                                                scaleMultiple = true,
-                                                            )
-                                                        } else {
-                                                            StickerRunRow(
-                                                                refs = block.refs,
-                                                                quickMessages = settings.quickMessages,
-                                                                imageSize = 100.dp,
-                                                                scaleMultiple = false,
-                                                            )
-                                                        }
-                                                    }
+                                                    is StickerContentBlock.Stickers -> StickerRunRow(
+                                                        refs = block.refs,
+                                                        quickMessages = settings.quickMessages,
+                                                        imageSize = 100.dp,
+                                                    )
                                                 }
                                             }
                                         }
@@ -884,7 +872,6 @@ private fun RenderAiTextSegment(
     val blocks = remember(displayText) { StickerTags.blocks(displayText) }
     if (blocks.isEmpty()) return
 
-    val isPureSticker = blocks.size == 1 && blocks.first() is StickerContentBlock.Stickers
     val resolvedTranslationColor = if (translationColor != Color.Unspecified) {
         translationColor
     } else if (textStyle.color != Color.Unspecified) {
@@ -915,8 +902,7 @@ private fun RenderAiTextSegment(
                     is StickerContentBlock.Stickers -> StickerRunRow(
                         refs = block.refs,
                         quickMessages = quickMessages,
-                        imageSize = if (isPureSticker) 150.dp else 100.dp,
-                        scaleMultiple = isPureSticker,
+                        imageSize = 100.dp,
                     )
                 }
             }
@@ -1028,7 +1014,7 @@ fun StickerInlineContent(
     text: String,
     quickMessages: List<QuickMessage>,
     modifier: Modifier = Modifier,
-    imageSize: androidx.compose.ui.unit.Dp = 150.dp,
+    imageSize: androidx.compose.ui.unit.Dp = 100.dp,
 ): Boolean {
     if (!StickerTags.isPureSticker(text)) return false
     val refs = StickerTags.allRefs(text)
@@ -1037,7 +1023,6 @@ fun StickerInlineContent(
         refs = refs,
         quickMessages = quickMessages,
         imageSize = imageSize,
-        scaleMultiple = true,
         modifier = modifier,
     )
     return true
@@ -1049,7 +1034,6 @@ private fun StickerRunRow(
     refs: List<StickerRef>,
     quickMessages: List<QuickMessage>,
     imageSize: androidx.compose.ui.unit.Dp,
-    scaleMultiple: Boolean,
     modifier: Modifier = Modifier,
 ) {
     if (refs.isEmpty()) return
@@ -1061,7 +1045,7 @@ private fun StickerRunRow(
             StickerAppendedImage(
                 stickerRef = ref,
                 quickMessages = quickMessages,
-                imageSize = if (scaleMultiple && refs.size > 1) imageSize * 0.8f else imageSize,
+                imageSize = imageSize,
             )
         }
     }

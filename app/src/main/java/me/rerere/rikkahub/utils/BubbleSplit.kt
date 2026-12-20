@@ -7,6 +7,9 @@ package me.rerere.rikkahub.utils
  * 多行结构保持在同一段里，避免把结构切坏。译文会和原文按行对齐：
  * 行数对得上时每个气泡各自带一行译文，对不上时整条回复保持一个气泡，
  * 避免把一份整段译文重复塞给每个气泡。
+ *
+ * 没有额外的译文字段时，也认得 KK 自己写的「原文一行 + 紧挨着的译文一行」：
+ * 两行装进同一个气泡；隔了空行就不配，旁白和表情包各自保持独立。
  */
 object BubbleSplit {
 
@@ -80,48 +83,130 @@ object BubbleSplit {
 
     private val STRUCTURED_NUMBER = Regex("^\\d+[.)]\\s.*")
 
+    private data class LineUnit(
+        val text: String,
+        val blankBefore: Boolean,
+        val protectedBlock: Boolean,
+    )
+
+    /** 与 splitLines 相同的切法，但保留「前面是否隔了空行」和是否属于保护块，供内联译文配对。 */
+    private fun lineUnits(normalized: String): List<LineUnit> {
+        val protectedRanges = findProtectedRanges(normalized)
+        fun isProtected(position: Int) = protectedRanges.any { position in it }
+
+        val units = mutableListOf<LineUnit>()
+        val current = StringBuilder()
+        var currentProtected = false
+        var blankBefore = false
+        fun flush() {
+            val line = current.toString().trim('\r').trim()
+            if (line.isNotEmpty()) {
+                units.add(LineUnit(text = line, blankBefore = blankBefore, protectedBlock = currentProtected))
+                blankBefore = false
+            } else if (units.isNotEmpty()) {
+                blankBefore = true
+            }
+            current.clear()
+            currentProtected = false
+        }
+
+        for (position in normalized.indices) {
+            val char = normalized[position]
+            if (char == '\n' && !isProtected(position)) {
+                flush()
+            } else {
+                if (isProtected(position)) currentProtected = true
+                current.append(char)
+            }
+        }
+        flush()
+        return units
+    }
+
     /** 按自然换行切成短气泡，代码块/表格/列表内部不切。 */
     fun splitLines(text: String): List<String> {
         if (text.isBlank()) return listOf(text)
 
         val normalized = text.replace(LEGACY_SEPARATOR, "\n")
-        val protectedRanges = findProtectedRanges(normalized)
-        fun isProtected(position: Int) = protectedRanges.any { position in it }
-
-        val segments = mutableListOf<String>()
-        val current = StringBuilder()
-        for (position in normalized.indices) {
-            val char = normalized[position]
-            if (char == '\n' && !isProtected(position)) {
-                segments.add(current.toString())
-                current.clear()
-            } else {
-                current.append(char)
-            }
-        }
-        segments.add(current.toString())
-
-        val result = segments
-            .map { it.trim('\r').trim() }
-            .filter { it.isNotBlank() }
+        val result = lineUnits(normalized).map { it.text }
 
         return if (result.size <= 1) listOf(normalized.trim()) else result
+    }
+
+    private fun isKana(c: Char): Boolean =
+        c in '\u3040'..'\u30ff' || c in '\uff66'..'\uff9d'
+
+    private fun isHan(c: Char): Boolean =
+        c in '\u4e00'..'\u9fff' || c in '\u3400'..'\u4dbf'
+
+    private fun scriptCounts(text: String): Pair<Int, Int> {
+        var kana = 0
+        var han = 0
+        for (c in text) {
+            if (isKana(c)) kana++ else if (isHan(c)) han++
+        }
+        return kana to han
+    }
+
+    // 不必懂日语：假名占比高的基本是日文原文；中文译文里偶尔夹一句『兄さん』，
+    // 那点假名占比很低，仍然是中文行。用占比而不是「有没有假名」来防误配。
+    private fun looksLikeJapanese(text: String): Boolean {
+        val (kana, han) = scriptCounts(StickerTags.stripAll(text))
+        val total = kana + han
+        return kana > 0 && kana * 5 >= total * 2
+    }
+
+    private fun looksLikeChinese(text: String): Boolean {
+        val (kana, han) = scriptCounts(StickerTags.stripAll(text))
+        val total = kana + han
+        return han > 0 && kana * 5 < total * 2
+    }
+
+    /**
+     * KK 的内联译文格式：日文行后面紧跟一行中文译文（中间只换行、不空行），
+     * 空行之后才是中文旁白或下一段。只把「紧邻的日文行 + 中文行」合成一条带译文的 Segment。
+     */
+    private fun splitInlineTranslations(original: String): List<Segment> {
+        if (original.isBlank()) return listOf(Segment(original = original))
+        val normalized = original.replace(LEGACY_SEPARATOR, "\n")
+        val units = lineUnits(normalized)
+        val result = mutableListOf<Segment>()
+        var index = 0
+        while (index < units.size) {
+            val current = units[index]
+            val next = units.getOrNull(index + 1)
+            val paired = next != null &&
+                !current.protectedBlock &&
+                !next.protectedBlock &&
+                !next.blankBefore &&
+                looksLikeJapanese(current.text) &&
+                looksLikeChinese(next.text)
+            if (paired) {
+                result.add(Segment(original = current.text, translation = next!!.text))
+                index += 2
+            } else {
+                result.add(Segment(original = current.text))
+                index++
+            }
+        }
+        return result.ifEmpty { listOf(Segment(original = normalized.trim())) }
     }
 
     /**
      * 分成气泡并尽量把译文逐条配对。
      *
-     * - 没有译文：原文按自然换行分条。
+     * - 没有外部译文：原文按自然换行分条；紧邻的「日文行 + 中文译文行」合成同一条带译文的 Segment。
      * - 原文与译文的非空行数一致：第 N 条原文配第 N 条译文，同框显示。
      * - 行数对不上（例如手动翻译把整段合成了一行）：不拆，保留原文 + 完整译文。
      */
     fun splitWithTranslation(original: String, translation: String?): List<Segment> {
-        val originals = splitLines(original)
         val cleanTranslation = translation?.trim()?.takeIf { it.isNotEmpty() }
 
         if (cleanTranslation == null) {
-            return originals.map { Segment(original = it) }
+            return splitInlineTranslations(original)
         }
+
+        val originals = splitLines(original)
         if (originals.size <= 1) {
             return listOf(Segment(original = originals.single(), translation = cleanTranslation))
         }
