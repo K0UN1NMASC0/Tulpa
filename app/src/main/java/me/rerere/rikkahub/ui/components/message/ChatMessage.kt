@@ -52,7 +52,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -537,11 +536,6 @@ private fun MessagePartsBlock(
                                     translationText.isNullOrBlank() -> splitFromBody.translation
                                     else -> "${splitFromBody.translation}\n$translationText"
                                 }
-                                val dividerColor = if (aiBubbleColor.luminance() > 0.5f) {
-                                    Color.Black.copy(alpha = 0.18f)
-                                } else {
-                                    Color.White.copy(alpha = 0.18f)
-                                }
                                 val resolvedTextColor = if (aiTextStyle.color != Color.Unspecified) {
                                     aiTextStyle.color
                                 } else {
@@ -596,11 +590,7 @@ private fun MessagePartsBlock(
                                                     quickMessages = settings.quickMessages,
                                                     handleClickCitation = handleClickCitation,
                                                     translation = segment.translation,
-                                                    dividerColor = if (settings.displaySetting.showAssistantBubble) {
-                                                        dividerColor
-                                                    } else {
-                                                        Color.Unspecified
-                                                    },
+                                                    dividerColor = translationColor,
                                                     translationColor = translationColor,
                                                     loading = loading,
                                                 )
@@ -882,7 +872,7 @@ private fun RenderAiTextSegment(
     val resolvedDividerColor = if (dividerColor != Color.Unspecified) {
         dividerColor
     } else {
-        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
+        resolvedTranslationColor
     }
 
     val content: @Composable () -> Unit = {
@@ -934,7 +924,7 @@ private fun RenderAiTextSegment(
     }
 }
 
-/** 气泡内的译文（原文在上，译文在下，一条随气泡底色适配的细线） */
+/** 气泡内的译文（原文在上，译文在下，一条与译文文字同色的细线） */
 @Composable
 private fun AiTranslationContent(
     translation: String,
@@ -956,7 +946,7 @@ private fun AiTranslationContent(
 
 /**
  * 原文与译文之间的装饰分隔线：一条很细很淡的横线，一路延到气泡右边。
- * 颜色由调用方按气泡底色明暗计算，深色/浅色气泡上都看得见。
+ * 颜色跟随译文文字，深色/浅色气泡上都保持一致。
  */
 @Composable
 private fun AiTranslationDivider(color: Color, modifier: Modifier = Modifier) {
