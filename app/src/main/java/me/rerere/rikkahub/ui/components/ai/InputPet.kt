@@ -11,7 +11,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -42,9 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -69,7 +66,6 @@ import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.rikkahub.R
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
@@ -82,10 +78,11 @@ private val ExpandedPairGap = 8.dp
 private enum class PetKind(
     val openRes: Int,
     val closedRes: Int,
+    val reactionRes: Int,
     val aspectRatio: Float,
 ) {
-    KK(R.drawable.pet_kk_open, R.drawable.pet_kk_closed, 573f / 845f),
-    LUOKA(R.drawable.pet_luoka_open, R.drawable.pet_luoka_closed, 540f / 883f),
+    KK(R.drawable.pet_kk_open, R.drawable.pet_kk_closed, R.drawable.pet_kk_angry, 573f / 845f),
+    LUOKA(R.drawable.pet_luoka_open, R.drawable.pet_luoka_closed, R.drawable.pet_luoka_cry, 540f / 883f),
 }
 
 /**
@@ -94,7 +91,8 @@ private enum class PetKind(
  * 两只兔子各自是独立图层、各自移动和互动，不共享位置与动画。
  * 收起时躲在输入框背后、只探出头，由输入框毛玻璃把身子糊掉；点任意一只展开成完整全身，
  * 脱离输入框、停在输入框上方一点的位置，可以各自走路、被戳（跳跃 + 爱心）、
- * 被单独拎起来拖拽摇晃和松手下落着地。
+ * 被单独拎起来拖拽摇晃和松手下落着地。一只被拎走时，另一只会换成专用的反应整图
+ * （KK 生气、洛卡哭哭）跳着追，整张换表情才能让眉眼神态和原画风一致。
  */
 @Composable
 fun InputPet(
@@ -562,10 +560,16 @@ private fun PetActor(
                     .graphicsLayer { alpha = eyesAlpha },
             )
             if (expanded && reactionAlpha > 0.01f) {
-                PetReactionFace(
-                    kind = kind,
-                    alpha = reactionAlpha,
-                    modifier = Modifier.fillMaxSize(),
+                // 反应表情是单独画好的整张像（生气/哭哭），淡入盖在平时那张上面，
+                // 不再在平时脸上叠粗线：原来的笔画会压住自带的浅色眉毛，眼泪也对不上眼眶。
+                Image(
+                    painter = painterResource(kind.reactionRes),
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    alignment = Alignment.BottomCenter,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = reactionAlpha },
                 )
             }
         }
@@ -600,95 +604,4 @@ private fun PetActor(
 
 private fun maxLiftOf(groundY: Float, topBound: Float, density: Density): Float {
     return (groundY - topBound - with(density) { 58.dp.toPx() }).coerceAtLeast(0f)
-}
-
-@Composable
-private fun PetReactionFace(
-    kind: PetKind,
-    alpha: Float,
-    modifier: Modifier = Modifier,
-) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val stroke = 3.4.dp.toPx()
-        val browColor = if (kind == PetKind.KK) Color(0xFF6B4A42) else Color(0xFF8A5A66)
-        if (kind == PetKind.KK) {
-            // 凶凶的八字眉 + 额头青筋
-            drawLine(
-                color = browColor,
-                start = Offset(0.21f * w, 0.49f * h),
-                end = Offset(0.34f * w, 0.555f * h),
-                strokeWidth = stroke,
-                cap = StrokeCap.Round,
-                alpha = alpha,
-            )
-            drawLine(
-                color = browColor,
-                start = Offset(0.79f * w, 0.49f * h),
-                end = Offset(0.66f * w, 0.555f * h),
-                strokeWidth = stroke,
-                cap = StrokeCap.Round,
-                alpha = alpha,
-            )
-            val markColor = Color(0xFFE87A7A)
-            val cx = 0.83f * w
-            val cy = 0.36f * h
-            val radius = 8.dp.toPx()
-            for (i in 0 until 4) {
-                val angle = (PI / 4.0 + i * PI / 2.0).toFloat()
-                drawLine(
-                    color = markColor,
-                    start = Offset(cx + cos(angle) * radius * 0.45f, cy + sin(angle) * radius * 0.45f),
-                    end = Offset(cx + cos(angle) * radius, cy + sin(angle) * radius),
-                    strokeWidth = 2.2.dp.toPx(),
-                    cap = StrokeCap.Round,
-                    alpha = alpha,
-                )
-            }
-        } else {
-            // 难过的眉毛和眼泪
-            drawLine(
-                color = browColor,
-                start = Offset(0.22f * w, 0.565f * h),
-                end = Offset(0.335f * w, 0.505f * h),
-                strokeWidth = stroke,
-                cap = StrokeCap.Round,
-                alpha = alpha,
-            )
-            drawLine(
-                color = browColor,
-                start = Offset(0.78f * w, 0.565f * h),
-                end = Offset(0.665f * w, 0.505f * h),
-                strokeWidth = stroke,
-                cap = StrokeCap.Round,
-                alpha = alpha,
-            )
-            val tearColor = Color(0xFF9ED8FF)
-            drawOval(
-                color = tearColor,
-                topLeft = Offset(0.265f * w, 0.655f * h),
-                size = Size(0.055f * w, 0.095f * h),
-                alpha = alpha,
-            )
-            drawOval(
-                color = tearColor,
-                topLeft = Offset(0.68f * w, 0.655f * h),
-                size = Size(0.055f * w, 0.095f * h),
-                alpha = alpha,
-            )
-            drawOval(
-                color = Color(0xFFC9ECFF),
-                topLeft = Offset(0.25f * w, 0.735f * h),
-                size = Size(0.04f * w, 0.06f * h),
-                alpha = alpha,
-            )
-            drawOval(
-                color = Color(0xFFC9ECFF),
-                topLeft = Offset(0.71f * w, 0.735f * h),
-                size = Size(0.04f * w, 0.06f * h),
-                alpha = alpha,
-            )
-        }
-    }
 }
