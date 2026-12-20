@@ -86,6 +86,7 @@ class GenerationHandler(
         conversationLorebookIds: Set<Uuid> = emptySet(),
         conversationMemorySummary: String? = null,
         workspaceCwd: String? = null,
+        runtimeModeInstruction: String? = null,
     ): Flow<GenerationChunk> = flow {
         val provider = model.findProvider(settings.providers) ?: error("Provider not found")
         val providerImpl = providerManager.getProviderByType(provider)
@@ -169,6 +170,7 @@ class GenerationHandler(
                     conversationLorebookIds = conversationLorebookIds,
                     conversationMemorySummary = conversationMemorySummary,
                     workspaceCwd = workspaceCwd,
+                    runtimeModeInstruction = runtimeModeInstruction,
                 )
                 messages = messages.visualTransforms(
                     transformers = outputTransformers,
@@ -369,6 +371,7 @@ class GenerationHandler(
         conversationLorebookIds: Set<Uuid> = emptySet(),
         conversationMemorySummary: String? = null,
         workspaceCwd: String? = null,
+        runtimeModeInstruction: String? = null,
     ) {
         val internalMessages = buildList {
             val system = buildString {
@@ -398,6 +401,11 @@ class GenerationHandler(
                 if (memoryBlock.isNotEmpty()) {
                     appendLine()
                     append(memoryBlock)
+                }
+                // 线下见面 / 刚回到线上的回合级提示：只影响当次生成，不写入消息流。
+                if (!runtimeModeInstruction.isNullOrBlank()) {
+                    appendLine()
+                    append(runtimeModeInstruction)
                 }
             }
             if (system.isNotBlank()) add(UIMessage.system(prompt = system))

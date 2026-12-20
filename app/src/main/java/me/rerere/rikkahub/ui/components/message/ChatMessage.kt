@@ -125,6 +125,8 @@ import me.rerere.rikkahub.data.model.QuickMessage
 import androidx.compose.ui.layout.ContentScale
 import me.rerere.rikkahub.utils.VoiceBlockUtils
 import me.rerere.rikkahub.data.voice.VoiceCacheManager
+import me.rerere.rikkahub.ui.pages.chat.LocalOfflineChat
+import me.rerere.rikkahub.ui.pages.chat.OfflineChatPalette
 
 @Composable
 fun ChatMessage(
@@ -355,6 +357,7 @@ private fun MessagePartsBlock(
     onBubbleDisposed: (Int) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val offlineChat = LocalOfflineChat.current
     val contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
 
     // 消息输出HapticFeedback
@@ -438,33 +441,51 @@ private fun MessagePartsBlock(
                 when (val part = block.part) {
                     is UIMessagePart.Text -> {
                         val bubbleConfig = settings.displaySetting.bubbleColorConfig
+                        val cornerRadius = if (offlineChat) {
+                            22.dp
+                        } else if (bubbleConfig.enabled) {
+                            bubbleConfig.cornerRadius.dp
+                        } else {
+                            16.dp
+                        }
                         val userBubbleShape = RoundedCornerShape(
-                            if (bubbleConfig.enabled) bubbleConfig.cornerRadius.dp else 16.dp
+                            cornerRadius
                         )
                         val aiBubbleShape = RoundedCornerShape(
-                            if (bubbleConfig.enabled) bubbleConfig.cornerRadius.dp else 16.dp
+                            cornerRadius
                         )
-                        val userBubbleColor = if (bubbleConfig.enabled) {
+                        val bubbleAlpha = if (offlineChat) 0.95f else settings.displaySetting.bubbleOpacity
+                        val userBubbleColor = if (offlineChat) {
+                            OfflineChatPalette.userBubble.copy(alpha = bubbleAlpha)
+                        } else if (bubbleConfig.enabled) {
                             Color(bubbleConfig.userBubbleColor.toInt()).copy(alpha = settings.displaySetting.bubbleOpacity)
                         } else {
                             MaterialTheme.colorScheme.primaryContainer.copy(alpha = settings.displaySetting.bubbleOpacity)
                         }
-                        val aiBubbleColor = if (bubbleConfig.enabled) {
+                        val aiBubbleColor = if (offlineChat) {
+                            OfflineChatPalette.aiBubble.copy(alpha = bubbleAlpha)
+                        } else if (bubbleConfig.enabled) {
                             Color(bubbleConfig.aiBubbleColor.toInt()).copy(alpha = settings.displaySetting.bubbleOpacity)
                         } else {
                             MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = settings.displaySetting.bubbleOpacity)
                         }
-                        val userTextStyle = if (bubbleConfig.enabled) {
+                        val userTextStyle = if (offlineChat) {
+                            LocalTextStyle.current.copy(color = OfflineChatPalette.userText)
+                        } else if (bubbleConfig.enabled) {
                             LocalTextStyle.current.copy(color = Color(bubbleConfig.userTextColor.toInt()))
                         } else {
                             LocalTextStyle.current
                         }
-                        val aiTextStyle = if (bubbleConfig.enabled) {
+                        val aiTextStyle = if (offlineChat) {
+                            LocalTextStyle.current.copy(color = OfflineChatPalette.aiText)
+                        } else if (bubbleConfig.enabled) {
                             LocalTextStyle.current.copy(color = Color(bubbleConfig.aiTextColor.toInt()))
                         } else {
                             LocalTextStyle.current
                         }
-                        val bubbleBorder = if (bubbleConfig.enabled && bubbleConfig.borderColor != 0L) {
+                        val bubbleBorder = if (offlineChat) {
+                            BorderStroke(1.dp, OfflineChatPalette.border)
+                        } else if (bubbleConfig.enabled && bubbleConfig.borderColor != 0L) {
                             BorderStroke(1.dp, Color(bubbleConfig.borderColor.toInt()))
                         } else {
                             null
@@ -603,7 +624,9 @@ private fun MessagePartsBlock(
                                     val voiceCacheManager = remember { VoiceCacheManager(context) }
                                     // Use same color as AI bubble but with bubbleOpacity for background
                                     val voiceBubbleColor = aiBubbleColor
-                                    val voiceTextColor = if (bubbleConfig.enabled) {
+                                    val voiceTextColor = if (offlineChat) {
+                                        OfflineChatPalette.aiText
+                                    } else if (bubbleConfig.enabled) {
                                         Color(bubbleConfig.aiTextColor.toInt())
                                     } else {
                                         MaterialTheme.colorScheme.onSurface

@@ -94,6 +94,7 @@ import me.rerere.rikkahub.ui.context.Navigator
 import me.rerere.rikkahub.ui.hooks.ChatInputState
 import me.rerere.rikkahub.ui.hooks.EditStateContent
 import me.rerere.rikkahub.ui.hooks.useEditState
+import me.rerere.rikkahub.ui.theme.LocalDarkMode
 import me.rerere.rikkahub.utils.ImageUtils
 import me.rerere.rikkahub.utils.base64Decode
 import me.rerere.rikkahub.utils.isAllowedFileType
@@ -321,30 +322,63 @@ private fun ChatPageContent(
     }
 
     TTSAutoPlay(vm = vm, setting = setting, conversation = conversation)
+    val wasDarkBeforeOffline = LocalDarkMode.current
+    OfflineSystemBarsEffect(isOffline = vm.offlineMode, wasDark = wasDarkBeforeOffline)
 
-    Surface(
-        color = MaterialTheme.colorScheme.background,
-        modifier = Modifier.fillMaxSize()
-    ) {
-        AssistantBackground(setting = setting, modifier = Modifier.hazeSource(state = hazeState, zIndex = 0f))
+    val pageContent: @Composable () -> Unit = {
+        Surface(
+            color = MaterialTheme.colorScheme.background,
+            modifier = Modifier.fillMaxSize()
+        ) {
+        if (vm.offlineMode) {
+            OfflineModeBackground(
+                assistant = assistant,
+                hazeState = hazeState,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            AssistantBackground(setting = setting, modifier = Modifier.hazeSource(state = hazeState, zIndex = 0f))
+        }
         Scaffold(
             topBar = {
-                TopBar(
-                    settings = setting,
-                    conversation = conversation,
-                    bigScreen = bigScreen,
-                    drawerState = drawerState,
-                    previewMode = previewMode,
-                    onNewChat = {
-                        navigateToChatPage(navController)
-                    },
-                    onClickMenu = {
-                        previewMode = !previewMode
-                    },
-                    onUpdateTitle = {
-                        vm.updateTitle(it)
-                    }
-                )
+                if (vm.offlineMode) {
+                    OfflineModeHeader(
+                        assistant = assistant,
+                        onWeatherChange = { weather ->
+                            vm.updateSettings(
+                                setting.copy(
+                                    assistants = setting.assistants.map { item ->
+                                        if (item.id == assistant.id) {
+                                            item.copy(offlineWeather = weather.raw)
+                                        } else {
+                                            item
+                                        }
+                                    }
+                                )
+                            )
+                        },
+                        onExit = { vm.updateOfflineMode(false) },
+                    )
+                } else {
+                    TopBar(
+                        settings = setting,
+                        conversation = conversation,
+                        bigScreen = bigScreen,
+                        drawerState = drawerState,
+                        previewMode = previewMode,
+                        onOfflineMode = {
+                            previewMode = false
+                            onPetDraggingChange(false)
+                            vm.updateOfflineMode(true)
+                        },
+                        onClickMenu = {
+                            previewMode = !previewMode
+                        },
+                        onUpdateTitle = {
+                            vm.updateTitle(it)
+                        }
+                    )
+                }
             },
             bottomBar = {
                 ChatInput(
@@ -509,12 +543,14 @@ private fun ChatPageContent(
                         vm.saveConversationAsync()
                     },
                 )
-                InputPet(
-                    topInset = innerPadding.calculateTopPadding(),
-                    bottomInset = innerPadding.calculateBottomPadding(),
-                    hazeState = hazeState,
-                    onDraggingChange = onPetDraggingChange,
-                )
+                if (!vm.offlineMode) {
+                    InputPet(
+                        topInset = innerPadding.calculateTopPadding(),
+                        bottomInset = innerPadding.calculateBottomPadding(),
+                        hazeState = hazeState,
+                        onDraggingChange = onPetDraggingChange,
+                    )
+                }
             }
         }
 
@@ -525,9 +561,19 @@ private fun ChatPageContent(
                 conversation = conversation,
                 assistant = assistant,
                 vm = vm,
+                onNewChat = {
+                    showFilesSheet = false
+                    navigateToChatPage(navController)
+                },
                 onDismiss = { showFilesSheet = false },
             )
         }
+        }
+    }
+    if (vm.offlineMode) {
+        OfflineMeetTheme { pageContent() }
+    } else {
+        pageContent()
     }
 }
 
@@ -538,6 +584,7 @@ private fun ChatFilesPickerSheet(
     conversation: Conversation,
     assistant: Assistant,
     vm: ChatVM,
+    onNewChat: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -736,6 +783,7 @@ private fun ChatFilesPickerSheet(
             onPickVideo = { videoPickerLauncher.launch("video/*") },
             onPickAudio = { audioPickerLauncher.launch("audio/*") },
             onPickFile = { filePickerLauncher.launch(arrayOf("*/*")) },
+            onNewChat = onNewChat,
         )
     }
 }
@@ -748,7 +796,7 @@ private fun TopBar(
     bigScreen: Boolean,
     previewMode: Boolean,
     onClickMenu: () -> Unit,
-    onNewChat: () -> Unit,
+    onOfflineMode: () -> Unit,
     onUpdateTitle: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -816,10 +864,10 @@ private fun TopBar(
 
             IconButton(
                 onClick = {
-                    onNewChat()
+                    onOfflineMode()
                 }
             ) {
-                Icon(HugeIcons.MessageAdd01, "New Message")
+                Text("☾", fontSize = 22.sp, color = LocalContentColor.current)
             }
         },
     )

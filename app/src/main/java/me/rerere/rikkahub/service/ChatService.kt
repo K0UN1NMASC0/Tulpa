@@ -171,6 +171,28 @@ class ChatService(
     private val sessions = ConcurrentHashMap<Uuid, ConversationSession>()
     private val _sessionsVersion = MutableStateFlow(0L)
 
+    // 线下见面模式：当前正在线下的会话 + 曾经进入过线下的会话（持久记住，退出后需提醒模型回到线上）。
+    private val offlineModeConversations = ConcurrentHashMap.newKeySet<Uuid>()
+    private val offlineUsedConversations = ConcurrentHashMap.newKeySet<String>()
+    private val offlinePrefs by lazy {
+        context.getSharedPreferences("tulpa_offline_mode", Context.MODE_PRIVATE)
+    }
+
+    fun setOfflineMode(conversationId: Uuid, enabled: Boolean) {
+        if (enabled) {
+            offlineModeConversations.add(conversationId)
+            offlineUsedConversations.add(conversationId.toString())
+            offlinePrefs.edit().putBoolean(conversationId.toString(), true).apply()
+        } else {
+            offlineModeConversations.remove(conversationId)
+        }
+    }
+
+    private fun hasUsedOffline(conversationId: Uuid): Boolean {
+        return offlineUsedConversations.contains(conversationId.toString()) ||
+            offlinePrefs.getBoolean(conversationId.toString(), false)
+    }
+
     // 错误状态
     private val _errors = MutableStateFlow<List<ChatError>>(emptyList())
     val errors: StateFlow<List<ChatError>> = _errors.asStateFlow()
@@ -524,6 +546,10 @@ class ChatService(
 
             // start generating
             val session = getOrCreateSession(conversationId)
+            val runtimeModeInstruction = OfflineModePrompts.forTurn(
+                isOffline = offlineModeConversations.contains(conversationId),
+                hasUsedOffline = hasUsedOffline(conversationId),
+            )
             generationHandler.generateText(
                 settings = settings,
                 model = model,
@@ -541,6 +567,7 @@ class ChatService(
                 conversationLorebookIds = conversation.lorebookIds,
                 conversationMemorySummary = conversation.memorySummary.ifBlank { null },
                 workspaceCwd = conversation.workspaceCwd,
+                runtimeModeInstruction = runtimeModeInstruction,
                 memories = if (assistant.useGlobalMemory) {
                     memoryRepository.getGlobalMemories()
                 } else {

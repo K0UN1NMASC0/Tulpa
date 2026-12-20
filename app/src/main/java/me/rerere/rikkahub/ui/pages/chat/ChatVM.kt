@@ -65,6 +65,8 @@ class ChatVM(
     private val _conversationId: Uuid = Uuid.parse(id)
     val conversation: StateFlow<Conversation> = chatService.getConversationFlow(_conversationId)
     var chatListInitialized by mutableStateOf(false) // 聊天列表是否已经滚动到底部
+    var offlineMode by mutableStateOf(false)
+        private set
 
     // 聊天输入状态 - 保存在 ViewModel 中避免 TransactionTooLargeException
     val inputState = ChatInputState()
@@ -97,9 +99,16 @@ class ChatVM(
     }
 
     override fun onCleared() {
+        chatService.setOfflineMode(_conversationId, false)
         super.onCleared()
         // 移除对话引用
         chatService.removeConversationReference(_conversationId)
+    }
+
+    fun updateOfflineMode(enabled: Boolean) {
+        if (offlineMode == enabled) return
+        offlineMode = enabled
+        chatService.setOfflineMode(_conversationId, enabled)
     }
 
     // 用户设置
