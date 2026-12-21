@@ -888,7 +888,7 @@ private fun BubbleWithWing(
                     contentDescription = null,
                     modifier = Modifier
                         .align(alignment)
-                        .offset(x = xOffset, y = (-18).dp)
+                        .offset(x = xOffset, y = (-14).dp)
                         .size(28.dp),
                 )
             }
