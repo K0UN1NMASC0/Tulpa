@@ -153,13 +153,15 @@ object BubbleSplit {
     private fun looksLikeJapanese(text: String): Boolean {
         val (kana, han) = scriptCounts(StickerTags.stripAll(text))
         val total = kana + han
-        return kana > 0 && kana * 5 >= total * 2
+        // 短句里一个假名配两个汉字很常见（如「大好き。」），所以门槛不能太高；
+        // 中文译文偶尔引用的日文称呼假名占比仍远低于这个比例。
+        return kana > 0 && kana * 4 >= total
     }
 
     private fun looksLikeChinese(text: String): Boolean {
         val (kana, han) = scriptCounts(StickerTags.stripAll(text))
         val total = kana + han
-        return han > 0 && kana * 5 < total * 2
+        return han > 0 && kana * 4 < total
     }
 
     /**

@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -46,6 +48,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -55,6 +58,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -64,6 +68,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastAll
 import androidx.compose.ui.util.fastForEach
@@ -499,6 +504,12 @@ private fun MessagePartsBlock(
                                     onBoundsChanged = onBubbleBoundsChanged,
                                     onDisposed = onBubbleDisposed,
                                 ) {
+                                    BubbleWithWing(
+                                        wingRes = R.drawable.bubble_wing_pink,
+                                        alignment = Alignment.TopEnd,
+                                        xOffset = 9.dp,
+                                        enabled = !offlineChat,
+                                    ) {
                                     Surface(
                                         modifier = Modifier
                                             .animateContentSize()
@@ -534,6 +545,7 @@ private fun MessagePartsBlock(
                                                 }
                                             }
                                         }
+                                    }
                                     }
                                 }
                             } else {
@@ -856,6 +868,33 @@ private fun MessagePartsBlock(
     }
 }
 
+/** 在线模式的默认气泡角花：AI 左上白色、用户右上粉色，略微探出气泡外。 */
+@Composable
+private fun BubbleWithWing(
+    wingRes: Int,
+    alignment: Alignment,
+    xOffset: Dp,
+    enabled: Boolean,
+    content: @Composable () -> Unit,
+) {
+    Box {
+        content()
+        if (enabled) {
+            // 单独铺一层 matchParentSize，翅膀略微探出气泡也不影响气泡本身的测量尺寸。
+            Box(modifier = Modifier.matchParentSize()) {
+                Image(
+                    painter = painterResource(wingRes),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .align(alignment)
+                        .offset(x = xOffset, y = (-7).dp)
+                        .size(46.dp),
+                )
+            }
+        }
+    }
+}
+
 /**
  * 渲染 AI 文本内容。
  *
@@ -896,10 +935,25 @@ private fun RenderAiTextSegment(
         dividerColor
     } else {
         resolvedTranslationColor
-    }
+    }.copy(alpha = resolvedTranslationColor.alpha * 0.55f)
 
+    var translationDividerY by remember { mutableStateOf<Float?>(null) }
     val content: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            // 分隔线画在 Column 自己身上：宽度跟着内容走，不再用 fillMaxWidth 把短气泡撑满。
+            modifier = Modifier.drawBehind {
+                if (!translation.isNullOrBlank()) {
+                    val lineY = translationDividerY ?: return@drawBehind
+                    drawLine(
+                        color = resolvedDividerColor,
+                        start = Offset(0f, lineY + 3.5.dp.toPx()),
+                        end = Offset(size.width, lineY + 3.5.dp.toPx()),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+                }
+            },
+        ) {
             blocks.forEach { block ->
                 when (block) {
                     is StickerContentBlock.Text -> MarkdownBlock(
@@ -923,21 +977,30 @@ private fun RenderAiTextSegment(
                 AiTranslationContent(
                     translation = translation,
                     textStyle = textStyle,
-                    dividerColor = resolvedDividerColor,
                     translationColor = resolvedTranslationColor,
+                    modifier = Modifier.onGloballyPositioned { coordinates ->
+                        translationDividerY = coordinates.positionInParent().y
+                    },
                 )
             }
         }
     }
     if (showBubble) {
-        Surface(
-            modifier = Modifier.animateContentSize(),
-            shape = bubbleShape,
-            color = bubbleColor,
-            border = bubbleBorder,
+        BubbleWithWing(
+            wingRes = R.drawable.bubble_wing_white,
+            alignment = Alignment.TopStart,
+            xOffset = (-9).dp,
+            enabled = !LocalOfflineChat.current,
         ) {
-            Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                content()
+            Surface(
+                modifier = Modifier.animateContentSize(),
+                shape = bubbleShape,
+                color = bubbleColor,
+                border = bubbleBorder,
+            ) {
+                Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                    content()
+                }
             }
         }
     } else {
@@ -947,39 +1010,26 @@ private fun RenderAiTextSegment(
     }
 }
 
-/** 气泡内的译文（原文在上，译文在下，一条与译文文字同色的细线） */
+/** 气泡内的译文（原文在上，译文在下）；分隔线由外层 Column 按实际内容宽度绘制。 */
 @Composable
 private fun AiTranslationContent(
     translation: String,
     textStyle: TextStyle,
-    dividerColor: Color,
     translationColor: Color,
+    modifier: Modifier = Modifier,
 ) {
-    AiTranslationDivider(color = dividerColor)
-    MarkdownBlock(
-        content = translation,
-        // 译文字号 0.9em、不透明度 0.78，比原文小一号浅一点
-        style = textStyle.copy(
-            fontSize = textStyle.fontSize * 0.9f,
-            color = translationColor,
-        ),
-        onClickCitation = {},
-    )
-}
-
-/**
- * 原文与译文之间的装饰分隔线：一条很细很淡的横线，一路延到气泡右边。
- * 颜色跟随译文文字，深色/浅色气泡上都保持一致。
- */
-@Composable
-private fun AiTranslationDivider(color: Color, modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 3.dp)
-            .height(1.dp)
-            .background(color)
-    )
+    // 外层 Column 会在原文和译文之间留 4dp，再在分隔线上下各留约 7dp，保持原来的呼吸感。
+    Box(modifier = modifier.padding(top = 11.dp)) {
+        MarkdownBlock(
+            content = translation,
+            // 译文字号 0.9em、不透明度 0.78，比原文小一号浅一点
+            style = textStyle.copy(
+                fontSize = textStyle.fontSize * 0.9f,
+                color = translationColor,
+            ),
+            onClickCitation = {},
+        )
+    }
 }
 
 // ==================== Inline Sticker Rendering ====================

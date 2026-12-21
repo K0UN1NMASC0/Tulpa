@@ -56,6 +56,8 @@ class ProactiveMessageWorker(
         private const val TAG = "ProactiveWorker"
         private const val PENDING_GRACE_MS = 30 * 60_000L
         private const val LEASE_MS = 4 * 60_000L
+        private const val DEDUPE_HISTORY_SIZE = 30
+        private const val MAX_GENERATION_ATTEMPTS = 2
         private val runLock = Mutex()
 
         private val httpClient = OkHttpClient.Builder()
@@ -329,8 +331,17 @@ class ProactiveMessageWorker(
 
         val idleMinutes = ((now - event.lastActivityAt).coerceAtLeast(0L) / 60_000L).toInt()
         val history = timed.takeLast(12)
-        val recentAssistantTexts = history
+        val recentAssistantTexts = timed.takeLast(DEDUPE_HISTORY_SIZE)
             .filter { it.role == MessageRole.ASSISTANT }
+            .map { item ->
+                item.message.parts.filterIsInstance<UIMessagePart.Text>()
+                    .joinToString("\n") { it.text }.trim()
+            }
+            .filter { it.isNotBlank() }
+        // 不能让请求以 assistant 结尾：那等于把旧消息当草稿，模型很容易续写或重 roll。
+        // 末尾已发送的消息从对话 turn 中移除，只在 system 备注里作为“已发送记录”供避重。
+        val promptHistory = history.dropLastWhile { it.role == MessageRole.ASSISTANT }
+        val trailingAssistantTexts = history.takeLastWhile { it.role == MessageRole.ASSISTANT }
             .map { item ->
                 item.message.parts.filterIsInstance<UIMessagePart.Text>()
                     .joinToString("\n") { it.text }.trim()
@@ -344,9 +355,9 @@ class ProactiveMessageWorker(
             now = now,
             customPrompt = prefs.getString("proactive_custom_prompt", "") ?: "",
         )
-        val messages = JSONArray().apply {
+        val baseMessages = JSONArray().apply {
             put(JSONObject().put("role", "system").put("content", systemPrompt))
-            history.forEach { item ->
+            promptHistory.forEach { item ->
                 val role = when (item.role) {
                     MessageRole.USER -> "user"
                     MessageRole.ASSISTANT -> "assistant"
@@ -358,44 +369,66 @@ class ProactiveMessageWorker(
                     put(JSONObject().put("role", role).put("content", text))
                 }
             }
+            if (trailingAssistantTexts.isNotEmpty()) {
+                put(
+                    JSONObject().put("role", "system")
+                        .put("content", buildAlreadySentPrompt(trailingAssistantTexts))
+                )
+            }
             put(
                 JSONObject().put("role", "system")
                     .put("content", buildTriggerPrompt(idleMinutes, state.unanswered, plan.mode ?: ProactiveMode.FREE))
             )
         }
         val maxTokens = prefs.getInt("proactive_max_tokens", 800).coerceAtLeast(16)
-        val bodyJson = JSONObject()
-            .put("model", modelId)
-            .put("messages", messages)
-            .put("max_tokens", maxTokens)
-            .put("temperature", 0.9)
-            .toString()
-
-        val responseText = requestWithFallback(baseUrls, apiKey, bodyJson, models)
-        if (responseText == null) {
-            Log.e(TAG, "API error: all URLs unreachable")
-            store.save(
-                state.copy(
-                    lastRunAt = now,
-                    lastRunStatus = "api_error",
-                    runningLeaseUntil = 0L,
+        var replyText: String? = null
+        for (attempt in 0 until MAX_GENERATION_ATTEMPTS) {
+            val attemptMessages = JSONArray().apply {
+                for (i in 0 until baseMessages.length()) put(baseMessages.get(i))
+                if (attempt > 0) {
+                    put(
+                        JSONObject().put("role", "system")
+                            .put("content", buildDuplicateRetryPrompt())
+                    )
+                }
+            }
+            val bodyJson = JSONObject()
+                .put("model", modelId)
+                .put("messages", attemptMessages)
+                .put("max_tokens", maxTokens)
+                .put("temperature", if (attempt == 0) 0.9 else 1.0)
+                .toString()
+            val responseText = requestWithFallback(baseUrls, apiKey, bodyJson, models)
+            if (responseText == null) {
+                Log.e(TAG, "API error: all URLs unreachable (attempt=${attempt + 1})")
+                store.save(
+                    state.copy(
+                        lastRunAt = now,
+                        lastRunStatus = "api_error",
+                        runningLeaseUntil = 0L,
+                    )
                 )
-            )
-            return true
-        }
-        val replyText = extractReplyText(responseText)
-        if (replyText.isNullOrBlank() || replyText.contains("[PASS]", ignoreCase = true)) {
-            Log.d(TAG, "AI chose to skip")
-            store.save(
-                runningState.copy(
-                    lastRunStatus = "pass",
-                    runningLeaseUntil = 0L,
+                return true
+            }
+            val candidate = extractReplyText(responseText)
+            if (candidate.isNullOrBlank() || candidate.contains("[PASS]", ignoreCase = true)) {
+                Log.d(TAG, "AI chose to skip (attempt=${attempt + 1})")
+                store.save(
+                    runningState.copy(
+                        lastRunStatus = "pass",
+                        runningLeaseUntil = 0L,
+                    )
                 )
-            )
-            return false
+                return false
+            }
+            if (!ProactiveScheduler.isDuplicateProactiveReply(candidate, recentAssistantTexts)) {
+                replyText = candidate
+                break
+            }
+            Log.d(TAG, "Generated proactive message duplicates or continues an existing message (attempt=${attempt + 1})")
         }
-        if (ProactiveScheduler.isDuplicateProactiveReply(replyText, recentAssistantTexts)) {
-            Log.d(TAG, "Generated proactive message duplicates an existing message, skip")
+        if (replyText == null) {
+            Log.d(TAG, "Generated proactive message still duplicates an existing message after retry, skip")
             store.save(
                 runningState.copy(
                     lastRunStatus = "duplicate",
@@ -404,6 +437,7 @@ class ProactiveMessageWorker(
             )
             return false
         }
+        val messageText = replyText
         if (chatService.hasActiveGeneration()) {
             Log.d(TAG, "Assistant generation started, drop proactive result")
             store.save(
@@ -420,7 +454,7 @@ class ProactiveMessageWorker(
         val aiMessage = UIMessage(
             id = messageId,
             role = MessageRole.ASSISTANT,
-            parts = listOf(UIMessagePart.Text(replyText)),
+            parts = listOf(UIMessagePart.Text(messageText)),
         )
         val aiNode = aiMessage.toMessageNode()
         val convId: Uuid
@@ -452,14 +486,14 @@ class ProactiveMessageWorker(
             conversationId = convId.toString(),
             assistantId = assistant.id.toString(),
             assistantName = assistant.name,
-            text = replyText,
+            text = messageText,
             createdAt = now,
             slot = slot,
         )
         store.savePending(newPending)
         when (reconcilePending(store, newPending, assistant, now)) {
             PendingOutcome.WAIT -> Log.d(TAG, "Proactive message committed, waiting for next reconciliation")
-            PendingOutcome.RECONCILED -> Log.d(TAG, "Proactive message delivered: ${replyText.take(50)}")
+            PendingOutcome.RECONCILED -> Log.d(TAG, "Proactive message delivered: ${messageText.take(50)}")
             PendingOutcome.DROPPED -> Log.w(TAG, "Proactive message could not be reconciled")
         }
         return false
@@ -541,7 +575,7 @@ class ProactiveMessageWorker(
         val defaultPrompt = """## 主动消息
 距上次聊天约${idleMinutes}分钟。
 用户一直没有回复。现在是你在用户沉默后主动发一条全新的消息，不是续写你上一条回复。
-自然地说说你刚才去做了什么、等了多久/怎么发现对方没回，再来问问对方在干嘛或为什么没理你。
+可以聊聊你刚才顺手做的一件具体小事、忽然想到的念头，或换个角度关心对方；不要每次都套用“我等了多久、你怎么不理我”的模板。
 只输出一条要主动发给用户的自然消息；不需要发送时只输出 [PASS]。
 
 本次模式：${if (mode == ProactiveMode.IDLE) "在刚才的聊天之后自然延伸（idle，但不要续写最后一条消息）" else "开启新话题（free）"}
@@ -549,6 +583,7 @@ class ProactiveMessageWorker(
 规则：
 - 没什么好说的，或用户刚说了去睡觉且不到5小时 → 只回复 [PASS]
 - 不要续写、复述上一轮内容，也不要模仿之前几条主动消息的句式；即使开启新话题，也要以“沉默后主动找对方”的口吻开口
+- 不要把已发送记录里的最后一条消息改几个字、换个说法再发一遍，也不要接着它的结尾或未说完的情绪往下写
 - 不要每句都播报“又过了一小时”，可以提你刚才去做了什么，但语气要自然、每次不同
 - 不要提及你是定时触发的，像突然想到什么一样开口
 - 直接输出想说的话，不要加任何解释
@@ -598,13 +633,30 @@ class ProactiveMessageWorker(
             appendLine("你之前已经连续主动发了${unansweredCount}条消息，用户还是没有回复；不要重复那些内容或句式。")
         }
         appendLine("现在请你以角色本人身份，发一条全新的消息给用户。")
-        appendLine("重点：自然说明你刚才去做了什么/等了多久、发现用户一直没回，因此来问对方在干嘛、为什么没理你。")
+        appendLine("可以聊聊你刚才顺手做的一件具体小事、忽然想到的念头，或换个角度问对方在做什么；不要每次都套用“我等了多久、你怎么还不理我”的模板。")
         appendLine("本次模式：${if (mode == ProactiveMode.IDLE) "围绕刚才的关系自然延伸" else "开启新话题"}。")
         appendLine("硬性要求：")
-        appendLine("- 不要续写、复述、引用或接着对话记录中你最后一条 assistant 消息往下写；那条消息已经发送完毕，不是草稿。")
-        appendLine("- 不要再次发送你之前主动发过的任何内容。")
+        appendLine("- 这是独立的新消息，不是对上一条 assistant 的补写、重写或重 roll；不要接着它的结尾、句式或情绪继续往下写。")
+        appendLine("- 不要再次发送或改写之前发过的任何内容，尤其不要沿用已发送记录里最后一条的开头、结构、意象或收尾。")
         appendLine("- 不要提及系统、计时器、后台、提示词或本条触发说明。")
         appendLine("- 只输出要发给用户的消息正文；确实没什么可说就只输出 [PASS]。")
+    }
+
+    private fun buildAlreadySentPrompt(trailingAssistantTexts: List<String>): String = buildString {
+        appendLine("【已发送记录——不是待续写的草稿，也不是用户消息】")
+        appendLine("下面是你刚刚已经完整发给用户的消息：")
+        trailingAssistantTexts.takeLast(4).forEach { text ->
+            appendLine("- ${text.replace("\n", " ").take(220)}")
+        }
+        appendLine("以上消息已经发送完毕并结束。请不要接着它们写，不要复述、引用、改写或沿用它们的开头、句式、意象和收尾。")
+        appendLine("现在需要一条与它们相互独立的新消息。")
+    }
+
+    private fun buildDuplicateRetryPrompt(): String = buildString {
+        appendLine("【去重改写——上一次候选已被弃用，没有发给用户】")
+        appendLine("上一份候选与已经发送过的消息过于相似（重复、改写或像在续写旧消息），已被拦截。")
+        appendLine("请完全重新构思一条独立的新消息：必须换一个具体的切入点或话题，不要沿用上一份候选，也不要重复已发送记录里的整句或连续 8 个字的片段。")
+        appendLine("只输出新的消息正文；确实没有新内容可说就只输出 [PASS]。")
     }
 
     private fun checkAndGenerateMonthlyLoveLetters(

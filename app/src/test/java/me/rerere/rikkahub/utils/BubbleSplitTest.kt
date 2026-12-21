@@ -49,6 +49,15 @@ class BubbleSplitTest {
     }
 
     @Test
+    fun `repeated short Japanese line still pairs with its repeated translation`() {
+        val original = "大好き。".repeat(36).trimEnd()
+        val translation = "「最喜欢你了。」".repeat(24).trimEnd()
+        val result = BubbleSplit.splitWithTranslation("$original\n$translation", null)
+
+        assertEquals(listOf(BubbleSplit.Segment(original, translation)), result)
+    }
+
+    @Test
     fun `translation that quotes a Japanese word is still paired as Chinese`() {
         val text = "お兄ちゃん\n「……等一下，刚才那声『兄さん』是什么意思？」\n\n他愣了一下。"
 

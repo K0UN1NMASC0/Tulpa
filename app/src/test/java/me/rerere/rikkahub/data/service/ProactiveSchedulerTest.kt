@@ -250,4 +250,42 @@ class ProactiveSchedulerTest {
             )
         )
     }
+
+    @Test
+    fun `near duplicate and self continuation of the last assistant message are skipped`() {
+        assertTrue(
+            ProactiveScheduler.isDuplicateProactiveReply(
+                "等了你一整晚，怎么还不理我",
+                listOf("我等了你一晚上，你怎么还不理我！"),
+            )
+        )
+        assertTrue(
+            ProactiveScheduler.isDuplicateProactiveReply(
+                "晚安，睡吧，明天记得吃早饭。",
+                listOf("晚安，睡吧，明天见。"),
+            )
+        )
+        assertFalse(
+            ProactiveScheduler.isDuplicateProactiveReply(
+                "睡了吗？外面下雪了",
+                listOf("我等了你一晚上，你怎么还不理我！"),
+            )
+        )
+    }
+
+    @Test
+    fun `near repeat of an older assistant message is skipped too`() {
+        assertTrue(
+            ProactiveScheduler.isDuplicateProactiveReply(
+                "我去倒杯水，你还没回我呀",
+                listOf("我去倒杯水，你还没回我", "今天天气不错，出去走走吗？"),
+            )
+        )
+        assertFalse(
+            ProactiveScheduler.isDuplicateProactiveReply(
+                "我去倒杯水，你还没回我",
+                listOf("我等了你一晚上，你怎么还不理我"),
+            )
+        )
+    }
 }

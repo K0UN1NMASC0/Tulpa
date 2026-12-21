@@ -161,13 +161,46 @@ object ProactiveScheduler {
         return value.toDouble() / 9007199254740992.0
     }
 
-    /** 归一化后用于拦截主动消息完全重复（去空白、标点和表情）。 */
+    /** 归一化后用于拦截主动消息重复（去空白、标点和表情）。 */
     fun normalizeForDedupe(text: String): String =
         text.filter { it.isLetterOrDigit() }.lowercase()
+
+    /**
+     * 归一化文本的字符二元组 Dice 相似度。
+     * 只用于主动消息：比完全相等宽松，能识别“换个说法把刚才那句再发一遍”。
+     */
+    fun proactiveReplySimilarity(first: String, second: String): Double {
+        val a = normalizeForDedupe(first)
+        val b = normalizeForDedupe(second)
+        if (a.isBlank() || b.isBlank()) return 0.0
+        if (a == b) return 1.0
+        val aGrams = charBigrams(a)
+        val bGrams = charBigrams(b)
+        val shared = aGrams.count { it in bGrams }
+        return 2.0 * shared / (aGrams.size + bGrams.size)
+    }
+
+    private fun charBigrams(text: String): Set<String> {
+        if (text.length < 2) return setOf(text)
+        return buildSet {
+            for (i in 0 until text.length - 1) add(text.substring(i, i + 2))
+        }
+    }
+
+    // 最近一条 assistant 消息正是模型最容易“续写/重 roll”的对象，所以门槛更紧；
+    // 更早的消息只拦截几乎原样重发的候选，避免把同主题的新关心误判成重复。
+    private const val LAST_ASSISTANT_SIMILARITY = 0.55
+    private const val EARLIER_ASSISTANT_SIMILARITY = 0.72
 
     fun isDuplicateProactiveReply(reply: String, recentAssistantTexts: List<String>): Boolean {
         val normalized = normalizeForDedupe(reply)
         if (normalized.isBlank()) return true
-        return recentAssistantTexts.any { normalizeForDedupe(it) == normalized }
+        val recent = recentAssistantTexts.map(::normalizeForDedupe).filter { it.isNotBlank() }
+        if (recent.any { it == normalized }) return true
+        val last = recent.lastOrNull() ?: return false
+        if (proactiveReplySimilarity(normalized, last) >= LAST_ASSISTANT_SIMILARITY) return true
+        return recent.dropLast(1).any {
+            proactiveReplySimilarity(normalized, it) >= EARLIER_ASSISTANT_SIMILARITY
+        }
     }
 }
