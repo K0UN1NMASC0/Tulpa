@@ -4,7 +4,6 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import me.rerere.rikkahub.data.model.AssistantMemory
-import me.rerere.rikkahub.utils.ConversationMemory
 import me.rerere.rikkahub.utils.JsonInstantPretty
 
 internal fun buildMemoryPrompt(memories: List<AssistantMemory>) =
@@ -24,24 +23,3 @@ internal fun buildMemoryPrompt(memories: List<AssistantMemory>) =
         append(JsonInstantPretty.encodeToString(json))
         appendLine()
     }
-
-/**
- * 每轮可能变化、但不该打断 system/tools/历史前缀的上下文。
- * 由 GenerationHandler 追加到本次请求最后一条用户消息的末尾（只改请求副本）。
- */
-internal fun buildVolatilePromptContext(
-    memories: List<AssistantMemory>,
-    enableMemory: Boolean,
-    conversationMemorySummary: String?,
-    runtimeModeInstruction: String?,
-): String {
-    val blocks = buildList {
-        if (enableMemory) {
-            add(buildMemoryPrompt(memories = memories).trim('\n'))
-        }
-        val memoryBlock = ConversationMemory.buildSystemBlock(conversationMemorySummary.orEmpty())
-        if (memoryBlock.isNotEmpty()) add(memoryBlock)
-        if (!runtimeModeInstruction.isNullOrBlank()) add(runtimeModeInstruction.trim())
-    }
-    return if (blocks.isEmpty()) "" else blocks.joinToString(separator = "\n\n", prefix = "\n\n")
-}
