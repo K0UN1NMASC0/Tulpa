@@ -34,24 +34,30 @@ fun BubblePopIn(
     val progress = remember { Animatable(if (animate) 0f else 1f) }
     val rise = with(LocalDensity.current) { 10.dp.toPx() }
 
-    LaunchedEffect(animate) {
-        if (animate && progress.value < 1f) {
-            // 错峰：0 号立刻，之后的每一格多等 70ms，最多等 350ms
-            if (index > 0) delay(index.coerceAtMost(5) * 70L)
-            progress.animateTo(
-                targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = 0.62f,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
-            )
+    LaunchedEffect(animate, index) {
+        if (!animate) {
+            // 一帧前还在播的动画可能因为 loading 结束被取消；立刻落到可见状态。
+            progress.snapTo(1f)
+            return@LaunchedEffect
         }
+        if (progress.value >= 1f) return@LaunchedEffect
+        // 错峰：0 号立刻，之后的每一格多等 70ms，最多等 350ms
+        if (index > 0) delay(index.coerceAtMost(5) * 70L)
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(
+                dampingRatio = 0.62f,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
+        )
     }
 
     Box(
         modifier = modifier.graphicsLayer {
-            val p = progress.value
-            alpha = p.coerceIn(0f, 1f)
+            // 入场动画只能决定「正在出现时有多透明」，不能把已经存在的气泡关掉。
+            // animate 可能在动画等待/进行期间变成 false（例如流式输出刚好结束）。
+            val p = bubblePopAlpha(animate, progress.value)
+            alpha = p
             val scale = 0.90f + 0.10f * p
             scaleX = scale
             scaleY = scale
@@ -61,4 +67,11 @@ fun BubblePopIn(
     ) {
         content()
     }
+}
+
+/**
+ * 入场动画的可见度。停止播放时必须是完全不透明，即使上一帧的动画还停在 0。
+ */
+internal fun bubblePopAlpha(animate: Boolean, animatedProgress: Float): Float {
+    return if (animate) animatedProgress.coerceIn(0f, 1f) else 1f
 }
