@@ -161,70 +161,13 @@ object ProactiveScheduler {
         return value.toDouble() / 9007199254740992.0
     }
 
-    /** 归一化后用于拦截主动消息重复（去空白、标点和表情）。 */
+    /** 归一化后用于拦截主动消息完全重复（去空白、标点和表情）。 */
     fun normalizeForDedupe(text: String): String =
         text.filter { it.isLetterOrDigit() }.lowercase()
-
-    /**
-     * 归一化文本的字符二元组 Dice 相似度。
-     * 只用于主动消息：比完全相等宽松，能识别“换个说法把刚才那句再发一遍”。
-     */
-    fun proactiveReplySimilarity(first: String, second: String): Double {
-        val a = normalizeForDedupe(first)
-        val b = normalizeForDedupe(second)
-        if (a.isBlank() || b.isBlank()) return 0.0
-        if (a == b) return 1.0
-        val aGrams = charBigrams(a)
-        val bGrams = charBigrams(b)
-        val shared = aGrams.count { it in bGrams }
-        return 2.0 * shared / (aGrams.size + bGrams.size)
-    }
-
-    private fun charBigrams(text: String): Set<String> {
-        if (text.length < 2) return setOf(text)
-        return buildSet {
-            for (i in 0 until text.length - 1) add(text.substring(i, i + 2))
-        }
-    }
-
-    /** 候选里有百分之多少的二元组已经出现在旧消息里；不因旧消息更长而被稀释。 */
-    private fun proactiveReplyContainment(candidate: String, old: String): Double {
-        val candidateGrams = charBigrams(candidate)
-        val oldGrams = charBigrams(old)
-        return candidateGrams.count { it in oldGrams }.toDouble() / candidateGrams.size
-    }
-
-    private fun sharesLongPhrase(first: String, second: String, length: Int): Boolean {
-        if (first.length < length || second.length < length) return false
-        return (0..first.length - length).any { start ->
-            second.contains(first.substring(start, start + length))
-        }
-    }
-
-    // 最近一条 assistant 消息正是模型最容易“续写/重 roll”的对象，所以门槛更紧；
-    // 更早的消息只拦截几乎原样重发的候选，避免把同主题的新关心误判成重复。
-    private const val LAST_ASSISTANT_SIMILARITY = 0.55
-    private const val EARLIER_ASSISTANT_SIMILARITY = 0.72
-    // Dice 会被长消息稀释：从三行长回复里截一小段重发，分数可能很低。
-    // 另外检查包含度和连续重合片段，专门拦住“旧长文里的一句又被拿出来发”。
-    private const val LAST_ASSISTANT_CONTAINMENT = 0.65
-    private const val EARLIER_ASSISTANT_CONTAINMENT = 0.80
-    private const val MIN_CONTAINMENT_LENGTH = 8
-    private const val REUSED_PHRASE_LENGTH = 8
 
     fun isDuplicateProactiveReply(reply: String, recentAssistantTexts: List<String>): Boolean {
         val normalized = normalizeForDedupe(reply)
         if (normalized.isBlank()) return true
-        val recent = recentAssistantTexts.map(::normalizeForDedupe).filter { it.isNotBlank() }
-        if (recent.any { it == normalized }) return true
-        val last = recent.lastOrNull() ?: return false
-        if (proactiveReplySimilarity(normalized, last) >= LAST_ASSISTANT_SIMILARITY) return true
-        if (recent.any { sharesLongPhrase(normalized, it, REUSED_PHRASE_LENGTH) }) return true
-        if (normalized.length < MIN_CONTAINMENT_LENGTH) return false
-        if (proactiveReplyContainment(normalized, last) >= LAST_ASSISTANT_CONTAINMENT) return true
-        return recent.dropLast(1).any {
-            proactiveReplySimilarity(normalized, it) >= EARLIER_ASSISTANT_SIMILARITY ||
-                proactiveReplyContainment(normalized, it) >= EARLIER_ASSISTANT_CONTAINMENT
-        }
+        return recentAssistantTexts.any { normalizeForDedupe(it) == normalized }
     }
 }
