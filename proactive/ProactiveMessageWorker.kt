@@ -56,7 +56,8 @@ class ProactiveMessageWorker(
         private const val TAG = "ProactiveWorker"
         private const val PENDING_GRACE_MS = 30 * 60_000L
         private const val LEASE_MS = 4 * 60_000L
-        private const val DEDUPE_HISTORY_SIZE = 30
+        // 数的是 assistant 回复本身，而非混有用户消息的最后 N 个节点；跨夜后仍能看见旧话。
+        private const val DEDUPE_HISTORY_SIZE = 40
         private const val MAX_GENERATION_ATTEMPTS = 2
         private val runLock = Mutex()
 
@@ -331,15 +332,16 @@ class ProactiveMessageWorker(
 
         val idleMinutes = ((now - event.lastActivityAt).coerceAtLeast(0L) / 60_000L).toInt()
         val history = timed.takeLast(12)
-        val recentAssistantTexts = timed.takeLast(DEDUPE_HISTORY_SIZE)
+        val recentAssistantTexts = timed
             .filter { it.role == MessageRole.ASSISTANT }
             .map { item ->
                 item.message.parts.filterIsInstance<UIMessagePart.Text>()
                     .joinToString("\n") { it.text }.trim()
             }
             .filter { it.isNotBlank() }
+            .takeLast(DEDUPE_HISTORY_SIZE)
         // 不能让请求以 assistant 结尾：那等于把旧消息当草稿，模型很容易续写或重 roll。
-        // 末尾已发送的消息从对话 turn 中移除，只在 system 备注里作为“已发送记录”供避重。
+        // 末尾已发送的消息从对话 turn 中移除，只在本次末尾的合成指令里作为“已发送记录”供避重。
         val promptHistory = history.dropLastWhile { it.role == MessageRole.ASSISTANT }
         val trailingAssistantTexts = history.takeLastWhile { it.role == MessageRole.ASSISTANT }
             .map { item ->
@@ -369,28 +371,26 @@ class ProactiveMessageWorker(
                     put(JSONObject().put("role", role).put("content", text))
                 }
             }
-            if (trailingAssistantTexts.isNotEmpty()) {
-                put(
-                    JSONObject().put("role", "system")
-                        .put("content", buildAlreadySentPrompt(trailingAssistantTexts))
-                )
-            }
-            put(
-                JSONObject().put("role", "system")
-                    .put("content", buildTriggerPrompt(idleMinutes, state.unanswered, plan.mode ?: ProactiveMode.FREE))
-            )
         }
         val maxTokens = prefs.getInt("proactive_max_tokens", 800).coerceAtLeast(16)
         var replyText: String? = null
+        val rejectedCandidates = mutableListOf<String>()
         for (attempt in 0 until MAX_GENERATION_ATTEMPTS) {
             val attemptMessages = JSONArray().apply {
                 for (i in 0 until baseMessages.length()) put(baseMessages.get(i))
-                if (attempt > 0) {
-                    put(
-                        JSONObject().put("role", "system")
-                            .put("content", buildDuplicateRetryPrompt())
-                    )
+                // 一些 OpenAI 兼容站只受理开头的一条 system、或会丢掉对话中间的 system。
+                // 因此整段主动消息指令只作为最后一次请求里的 user 指令发送；它不会写回聊天记录。
+                val directive = buildString {
+                    if (trailingAssistantTexts.isNotEmpty()) {
+                        appendLine(buildAlreadySentPrompt(trailingAssistantTexts))
+                    }
+                    append(buildTriggerPrompt(idleMinutes, state.unanswered, plan.mode ?: ProactiveMode.FREE))
+                    if (attempt > 0) {
+                        appendLine()
+                        append(buildDuplicateRetryPrompt())
+                    }
                 }
+                put(JSONObject().put("role", "user").put("content", directive))
             }
             val bodyJson = JSONObject()
                 .put("model", modelId)
@@ -421,10 +421,12 @@ class ProactiveMessageWorker(
                 )
                 return false
             }
-            if (!ProactiveScheduler.isDuplicateProactiveReply(candidate, recentAssistantTexts)) {
+            // 上次被拦下的候选也要算作“旧话”：否则重试只把它换几个字，就能绕过与历史消息的相似度门槛。
+            if (!ProactiveScheduler.isDuplicateProactiveReply(candidate, recentAssistantTexts + rejectedCandidates)) {
                 replyText = candidate
                 break
             }
+            rejectedCandidates += candidate
             Log.d(TAG, "Generated proactive message duplicates or continues an existing message (attempt=${attempt + 1})")
         }
         if (replyText == null) {
@@ -627,7 +629,7 @@ class ProactiveMessageWorker(
         unansweredCount: Int,
         mode: ProactiveMode,
     ): String = buildString {
-        appendLine("【后台主动消息触发器——这不是用户消息，也不属于对话记录】")
+        appendLine("【系统代发的主动消息指令——这不是用户发来的消息，也不属于对话记录】")
         appendLine("用户已经约${idleMinutes}分钟没有回复任何消息。")
         if (unansweredCount > 0) {
             appendLine("你之前已经连续主动发了${unansweredCount}条消息，用户还是没有回复；不要重复那些内容或句式。")
@@ -638,6 +640,8 @@ class ProactiveMessageWorker(
         appendLine("硬性要求：")
         appendLine("- 这是独立的新消息，不是对上一条 assistant 的补写、重写或重 roll；不要接着它的结尾、句式或情绪继续往下写。")
         appendLine("- 不要再次发送或改写之前发过的任何内容，尤其不要沿用已发送记录里最后一条的开头、结构、意象或收尾。")
+        appendLine("- 不要接着上一条 assistant 的消息写，不要复述旧句里的意象、动作、承诺或等待多久；不要用近似的话换个说法再发一次。")
+        appendLine("- 如果脑子里只有和之前差不多的话，就不要发：直接输出 [PASS]。")
         appendLine("- 不要提及系统、计时器、后台、提示词或本条触发说明。")
         appendLine("- 只输出要发给用户的消息正文；确实没什么可说就只输出 [PASS]。")
     }

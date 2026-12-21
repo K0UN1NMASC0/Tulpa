@@ -187,10 +187,30 @@ object ProactiveScheduler {
         }
     }
 
+    /** 候选里有百分之多少的二元组已经出现在旧消息里；不因旧消息更长而被稀释。 */
+    private fun proactiveReplyContainment(candidate: String, old: String): Double {
+        val candidateGrams = charBigrams(candidate)
+        val oldGrams = charBigrams(old)
+        return candidateGrams.count { it in oldGrams }.toDouble() / candidateGrams.size
+    }
+
+    private fun sharesLongPhrase(first: String, second: String, length: Int): Boolean {
+        if (first.length < length || second.length < length) return false
+        return (0..first.length - length).any { start ->
+            second.contains(first.substring(start, start + length))
+        }
+    }
+
     // 最近一条 assistant 消息正是模型最容易“续写/重 roll”的对象，所以门槛更紧；
     // 更早的消息只拦截几乎原样重发的候选，避免把同主题的新关心误判成重复。
     private const val LAST_ASSISTANT_SIMILARITY = 0.55
     private const val EARLIER_ASSISTANT_SIMILARITY = 0.72
+    // Dice 会被长消息稀释：从三行长回复里截一小段重发，分数可能很低。
+    // 另外检查包含度和连续重合片段，专门拦住“旧长文里的一句又被拿出来发”。
+    private const val LAST_ASSISTANT_CONTAINMENT = 0.65
+    private const val EARLIER_ASSISTANT_CONTAINMENT = 0.80
+    private const val MIN_CONTAINMENT_LENGTH = 8
+    private const val REUSED_PHRASE_LENGTH = 8
 
     fun isDuplicateProactiveReply(reply: String, recentAssistantTexts: List<String>): Boolean {
         val normalized = normalizeForDedupe(reply)
@@ -199,8 +219,12 @@ object ProactiveScheduler {
         if (recent.any { it == normalized }) return true
         val last = recent.lastOrNull() ?: return false
         if (proactiveReplySimilarity(normalized, last) >= LAST_ASSISTANT_SIMILARITY) return true
+        if (recent.any { sharesLongPhrase(normalized, it, REUSED_PHRASE_LENGTH) }) return true
+        if (normalized.length < MIN_CONTAINMENT_LENGTH) return false
+        if (proactiveReplyContainment(normalized, last) >= LAST_ASSISTANT_CONTAINMENT) return true
         return recent.dropLast(1).any {
-            proactiveReplySimilarity(normalized, it) >= EARLIER_ASSISTANT_SIMILARITY
+            proactiveReplySimilarity(normalized, it) >= EARLIER_ASSISTANT_SIMILARITY ||
+                proactiveReplyContainment(normalized, it) >= EARLIER_ASSISTANT_CONTAINMENT
         }
     }
 }

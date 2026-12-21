@@ -288,4 +288,37 @@ class ProactiveSchedulerTest {
             )
         )
     }
+
+    @Test
+    fun `a snippet lifted from a long earlier reply is skipped`() {
+        val oldReply = "我把窗边的灯留着了，又把你上次落在沙发上的围巾叠好放在扶手。厨房里温着一杯牛奶，你要是醒得晚就别急着喝，先看看窗外有没有下雪。阳台上的风铃刚才响了几声，我顺手把晾着的衣服收了回来。"
+        assertTrue(
+            ProactiveScheduler.isDuplicateProactiveReply(
+                "今晚风有点凉，我把窗边的灯留着了，顺便给阳台的花浇了水，叶子比昨天精神。",
+                listOf(oldReply),
+            )
+        )
+    }
+
+    @Test
+    fun `a shorter message contained in an old long reply is skipped`() {
+        val oldReply = "我把窗边的灯留着了，又把你上次落在沙发上的围巾叠好放在扶手。厨房里温着一杯牛奶，你要是醒得晚就别急着喝，先看看窗外有没有下雪。阳台上的风铃刚才响了几声，我顺手把晾着的衣服收了回来。"
+        assertTrue(
+            ProactiveScheduler.isDuplicateProactiveReply(
+                "厨房里温着一杯牛奶，你要是醒得晚就别急着喝。",
+                listOf(oldReply),
+            )
+        )
+    }
+
+    @Test
+    fun `a new thought that happens to share a few common words is allowed`() {
+        val oldReply = "我把窗边的灯留着了，又把你上次落在沙发上的围巾叠好放在扶手。厨房里温着一杯牛奶，你要是醒得晚就别急着喝，先看看窗外有没有下雪。阳台上的风铃刚才响了几声，我顺手把晾着的衣服收了回来。"
+        assertFalse(
+            ProactiveScheduler.isDuplicateProactiveReply(
+                "茶壶在桌上还温着，我切了几片苹果，等你回来一起吃。",
+                listOf(oldReply),
+            )
+        )
+    }
 }
