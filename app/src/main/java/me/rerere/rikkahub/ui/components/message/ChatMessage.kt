@@ -507,8 +507,8 @@ private fun MessagePartsBlock(
                                     BubbleWithWing(
                                         wingRes = R.drawable.bubble_wing_pink,
                                         alignment = Alignment.TopEnd,
-                                        // 28dp 小翅膀贴在右上角，只占内边距，不挡住气泡文字。
-                                        xOffset = 12.dp,
+                                        // 28dp 小翅膀贴在右上角：比上一版再向外 4dp、上移 3dp，不挡住气泡文字。
+                                        xOffset = 16.dp,
                                         enabled = !offlineChat,
                                     ) {
                                     Surface(
@@ -888,7 +888,7 @@ private fun BubbleWithWing(
                     contentDescription = null,
                     modifier = Modifier
                         .align(alignment)
-                        .offset(x = xOffset, y = (-7).dp)
+                        .offset(x = xOffset, y = (-10).dp)
                         .size(28.dp),
                 )
             }
@@ -936,7 +936,7 @@ private fun RenderAiTextSegment(
         dividerColor
     } else {
         resolvedTranslationColor
-    }.copy(alpha = resolvedTranslationColor.alpha * 0.55f)
+    }.copy(alpha = resolvedTranslationColor.alpha * 0.35f)
 
     var translationDividerY by remember { mutableStateOf<Float?>(null) }
     val content: @Composable () -> Unit = {
@@ -990,8 +990,8 @@ private fun RenderAiTextSegment(
         BubbleWithWing(
             wingRes = R.drawable.bubble_wing_white,
             alignment = Alignment.TopStart,
-            // 28dp 小翅膀贴在左上角，只占内边距，不挡住气泡文字。
-            xOffset = (-12).dp,
+            // 28dp 小翅膀贴在左上角：比上一版再向外 4dp、上移 3dp，不挡住气泡文字。
+            xOffset = (-16).dp,
             enabled = !LocalOfflineChat.current,
         ) {
             Surface(

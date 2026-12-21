@@ -11,8 +11,8 @@ import androidx.compose.ui.unit.dp
 /**
  * 从 Tabler Icons（MIT，https://tabler.io/icons）内联的描边图标。
  *
- * 只挑底栏用得到的几个，把 SVG path 直接写成 ImageVector，避免引入整套图标库。
- * 24×24 视口、2px 描边、圆头圆角，与原版网页底栏一致。
+ * 只挑用得到的几个，把 SVG path 直接写成 ImageVector，避免引入整套图标库。
+ * 24×24 视口、2px 描边、圆头圆角；新增界面统一用这一风格。
  */
 object TablerIcons {
     private fun build(name: String, vararg paths: String): ImageVector =
@@ -56,5 +56,13 @@ object TablerIcons {
         "M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5",
         "M9 18h6",
         "M10 22h4",
+    )
+
+    /** 线下见面（Tabler: moon-stars，路径取自素材 moon-stars.svg） */
+    val MoonStars: ImageVector = build(
+        "tabler-moon-stars",
+        "M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454l0 .008",
+        "M17 4a2 2 0 0 0 2 2a2 2 0 0 0 -2 2a2 2 0 0 0 -2 -2a2 2 0 0 0 2 -2",
+        "M19 11h2m-1 -1v2",
     )
 }

@@ -83,6 +83,7 @@ import me.rerere.rikkahub.service.ChatError
 import me.rerere.rikkahub.ui.components.ai.ChatInput
 import me.rerere.rikkahub.ui.components.ai.FilesPicker
 import me.rerere.rikkahub.ui.components.ai.InputPet
+import me.rerere.rikkahub.ui.components.ai.TablerIcons
 import me.rerere.rikkahub.ui.components.ai.completion.WorkspaceCompletionProvider
 import me.rerere.rikkahub.ui.components.ai.useCropLauncher
 import me.rerere.rikkahub.ui.components.ui.permission.PermissionCamera
@@ -867,7 +868,10 @@ private fun TopBar(
                     onOfflineMode()
                 }
             ) {
-                Text("☾", fontSize = 22.sp, color = LocalContentColor.current)
+                Icon(
+                    imageVector = TablerIcons.MoonStars,
+                    contentDescription = "线下见面",
+                )
             }
         },
     )

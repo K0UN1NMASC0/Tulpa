@@ -123,8 +123,6 @@ internal fun FilesPicker(
             horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.Start),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            NewChatButton(onClick = onNewChat)
-
             TakePicButton(onLaunchCamera = onTakePic)
 
             ImagePickButton(onClick = onPickImage)
@@ -211,6 +209,25 @@ internal fun FilesPicker(
                 .clickable {
                     onShowInjectionSheetChange(true)
                 },
+        )
+
+        // 新对话：从上方宫格移到「压缩历史」正上方，保持和下面几项一致的长条样式。
+        ListItem(
+            leadingContent = {
+                Icon(
+                    imageVector = HugeIcons.MessageAdd01,
+                    contentDescription = "新对话",
+                )
+            },
+            headlineContent = {
+                Text("新对话")
+            },
+            colors = ListItemDefaults.colors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
+            ),
+            modifier = Modifier
+                .clip(MaterialTheme.shapes.large)
+                .clickable { onNewChat() },
         )
 
         // Compress History Button
@@ -434,17 +451,6 @@ private fun InjectionQuickConfigSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
         }
-    }
-}
-
-@Composable
-fun NewChatButton(onClick: () -> Unit = {}) {
-    BigIconTextButton(icon = {
-        Icon(HugeIcons.MessageAdd01, null)
-    }, text = {
-        Text("新对话")
-    }) {
-        onClick()
     }
 }
 
