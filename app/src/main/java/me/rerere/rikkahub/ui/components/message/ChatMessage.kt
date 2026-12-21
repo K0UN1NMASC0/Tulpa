@@ -507,8 +507,8 @@ private fun MessagePartsBlock(
                                     BubbleWithWing(
                                         wingRes = R.drawable.bubble_wing_pink,
                                         alignment = Alignment.TopEnd,
-                                        // 46dp 宽的翅膀主要探出气泡外，只压住右侧 8dp 内边距，不盖住文字。
-                                        xOffset = 38.dp,
+                                        // 28dp 小翅膀贴在右上角，只占内边距，不挡住气泡文字。
+                                        xOffset = 12.dp,
                                         enabled = !offlineChat,
                                     ) {
                                     Surface(
@@ -889,7 +889,7 @@ private fun BubbleWithWing(
                     modifier = Modifier
                         .align(alignment)
                         .offset(x = xOffset, y = (-7).dp)
-                        .size(46.dp),
+                        .size(28.dp),
                 )
             }
         }
@@ -990,8 +990,8 @@ private fun RenderAiTextSegment(
         BubbleWithWing(
             wingRes = R.drawable.bubble_wing_white,
             alignment = Alignment.TopStart,
-            // 46dp 宽的翅膀只压住左侧 12dp 内边距，其余探出气泡外。
-            xOffset = (-34).dp,
+            // 28dp 小翅膀贴在左上角，只占内边距，不挡住气泡文字。
+            xOffset = (-12).dp,
             enabled = !LocalOfflineChat.current,
         ) {
             Surface(
