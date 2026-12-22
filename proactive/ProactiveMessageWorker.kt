@@ -358,9 +358,6 @@ class ProactiveMessageWorker(
                     put(JSONObject().put("role", role).put("content", text))
                 }
             }
-            // 只给模型一个中性的轮次提示，不追加另一套口吻/内容要求：
-            // 主动消息怎么写由人格和设置里的「主动消息提示词」决定。
-            put(JSONObject().put("role", "user").put("content", "请决定是否发消息。没话说就回复 [PASS]。"))
         }
         val maxTokens = prefs.getInt("proactive_max_tokens", 800).coerceAtLeast(16)
         val bodyJson = JSONObject()
