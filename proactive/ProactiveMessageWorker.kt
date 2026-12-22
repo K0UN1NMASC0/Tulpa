@@ -329,13 +329,18 @@ class ProactiveMessageWorker(
 
         val idleMinutes = ((now - event.lastActivityAt).coerceAtLeast(0L) / 60_000L).toInt()
         val history = timed.takeLast(12)
-        val recentAssistantTexts = history
+        fun textOf(item: TimedMessage): String = item.message.parts.filterIsInstance<UIMessagePart.Text>()
+            .joinToString("\n") { it.text }.trim()
+        val recentAssistantTexts = timed.takeLast(30)
             .filter { it.role == MessageRole.ASSISTANT }
-            .map { item ->
-                item.message.parts.filterIsInstance<UIMessagePart.Text>()
-                    .joinToString("\n") { it.text }.trim()
-            }
+            .map { textOf(it) }
             .filter { it.isNotBlank() }
+        val recentUserTexts = history.filter { it.role == MessageRole.USER }.map { textOf(it) }
+        val previousProactiveTexts = if (state.unanswered > 0) {
+            recentAssistantTexts.takeLast(state.unanswered)
+        } else {
+            emptyList()
+        }
         val systemPrompt = buildSystemPrompt(
             assistant = assistant,
             idleMinutes = idleMinutes,
@@ -344,24 +349,20 @@ class ProactiveMessageWorker(
             now = now,
             customPrompt = prefs.getString("proactive_custom_prompt", "") ?: "",
         )
+        // Never replay assistant turns here. The model used to continue (or copy) the last one.
+        // One fresh user-role task with short background notes is the only input besides system.
+        val requestMessages = ProactiveRequestBuilder.build(
+            systemPrompt = systemPrompt,
+            idleMinutes = idleMinutes,
+            unansweredCount = state.unanswered,
+            mode = plan.mode ?: ProactiveMode.FREE,
+            recentUserTexts = recentUserTexts,
+            previousProactiveTexts = previousProactiveTexts,
+        )
         val messages = JSONArray().apply {
-            put(JSONObject().put("role", "system").put("content", systemPrompt))
-            history.forEach { item ->
-                val role = when (item.role) {
-                    MessageRole.USER -> "user"
-                    MessageRole.ASSISTANT -> "assistant"
-                    else -> return@forEach
-                }
-                val text = item.message.parts.filterIsInstance<UIMessagePart.Text>()
-                    .joinToString("\n") { it.text }.trim()
-                if (text.isNotBlank()) {
-                    put(JSONObject().put("role", role).put("content", text))
-                }
+            requestMessages.forEach { message ->
+                put(JSONObject().put("role", message.role).put("content", message.content))
             }
-            put(
-                JSONObject().put("role", "system")
-                    .put("content", buildTriggerPrompt(idleMinutes, state.unanswered, plan.mode ?: ProactiveMode.FREE))
-            )
         }
         val maxTokens = prefs.getInt("proactive_max_tokens", 800).coerceAtLeast(16)
         val bodyJson = JSONObject()
@@ -540,16 +541,16 @@ class ProactiveMessageWorker(
         val currentTimeStr = SimpleDateFormat("yyyy年MM月dd日 HH:mm EEEE", Locale.CHINESE).format(Date(now))
         val defaultPrompt = """## 主动消息
 距上次聊天约${idleMinutes}分钟。
-用户一直没有回复。现在是你在用户沉默后主动发一条全新的消息，不是续写你上一条回复。
-自然地说说你刚才去做了什么、等了多久/怎么发现对方没回，再来问问对方在干嘛或为什么没理你。
+用户一直没有回复。现在是你主动发一条全新的消息，不是续写给用户的上一段话。
+写此刻的你自然想发给对方的话：可以提一件刚发生的小事、此刻的心情，或自然想到对方。
 只输出一条要主动发给用户的自然消息；不需要发送时只输出 [PASS]。
 
-本次模式：${if (mode == ProactiveMode.IDLE) "在刚才的聊天之后自然延伸（idle，但不要续写最后一条消息）" else "开启新话题（free）"}
+本次模式：${if (mode == ProactiveMode.IDLE) "关系自然延续，但从此刻另起一件新小事（idle）" else "开启新话题（free）"}
 
 规则：
 - 没什么好说的，或用户刚说了去睡觉且不到5小时 → 只回复 [PASS]
-- 不要续写、复述上一轮内容，也不要模仿之前几条主动消息的句式；即使开启新话题，也要以“沉默后主动找对方”的口吻开口
-- 不要每句都播报“又过了一小时”，可以提你刚才去做了什么，但语气要自然、每次不同
+- 不要续写、复述最近聊天内容，也不要复用之前回复或主动消息的句子、动作、场景与句式
+- 不要每句都播报“又过了一小时”，语气要自然、每次不同
 - 不要提及你是定时触发的，像突然想到什么一样开口
 - 直接输出想说的话，不要加任何解释
 - 如果用户正在忙或刚发来的最后一条消息还没被你回复，只回复 [PASS]
@@ -584,27 +585,9 @@ class ProactiveMessageWorker(
                 appendLine("时间是【累加】的：如果上一条说'过了一会儿'，现在应该是'过了更久'。要体现出时间在流逝、情绪在变化（比如从期待→无聊→困→放弃等待→自言自语），而不是每条都重复'又过了一小时'这种同款台词。")
                 appendLine("如果实在没有新的话可说，直接回复 [PASS]，不要硬发。")
             }
+            appendLine()
+            appendLine("【输入方式】你随后收到的唯一一条用户消息是后台任务说明，不是洛卡发来的话。里面的最近背景只是短摘要，不是聊天轮次；不要继续扮演或逐句回应摘要。请把它当成此刻重新开口的指令，独立写一条新的主动消息。")
         }
-    }
-
-    private fun buildTriggerPrompt(
-        idleMinutes: Int,
-        unansweredCount: Int,
-        mode: ProactiveMode,
-    ): String = buildString {
-        appendLine("【后台主动消息触发器——这不是用户消息，也不属于对话记录】")
-        appendLine("用户已经约${idleMinutes}分钟没有回复任何消息。")
-        if (unansweredCount > 0) {
-            appendLine("你之前已经连续主动发了${unansweredCount}条消息，用户还是没有回复；不要重复那些内容或句式。")
-        }
-        appendLine("现在请你以角色本人身份，发一条全新的消息给用户。")
-        appendLine("重点：自然说明你刚才去做了什么/等了多久、发现用户一直没回，因此来问对方在干嘛、为什么没理你。")
-        appendLine("本次模式：${if (mode == ProactiveMode.IDLE) "围绕刚才的关系自然延伸" else "开启新话题"}。")
-        appendLine("硬性要求：")
-        appendLine("- 不要续写、复述、引用或接着对话记录中你最后一条 assistant 消息往下写；那条消息已经发送完毕，不是草稿。")
-        appendLine("- 不要再次发送你之前主动发过的任何内容。")
-        appendLine("- 不要提及系统、计时器、后台、提示词或本条触发说明。")
-        appendLine("- 只输出要发给用户的消息正文；确实没什么可说就只输出 [PASS]。")
     }
 
     private fun checkAndGenerateMonthlyLoveLetters(

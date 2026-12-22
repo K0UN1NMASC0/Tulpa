@@ -250,4 +250,76 @@ class ProactiveSchedulerTest {
             )
         )
     }
+
+    @Test
+    fun `retry that appends to an old reply is still a duplicate`() {
+        val old = "我还是忍不住想来找你，刚才在你旁边坐了很久，看着你认真写字的样子，连时间都忘了。"
+        assertTrue(ProactiveScheduler.isDuplicateProactiveReply("$old\n……你忙完记得看我一眼。", listOf(old)))
+        assertTrue(
+            ProactiveScheduler.isDuplicateProactiveReply(
+                "我还是忍不住想来找你，刚才在你旁边坐了很久",
+                listOf(old),
+            )
+        )
+        assertFalse(ProactiveScheduler.isDuplicateProactiveReply("嗯。", listOf(old)))
+        assertFalse(
+            ProactiveScheduler.isDuplicateProactiveReply(
+                "嗯，我在听呢，你不用急，慢慢把今天想告诉我的事情一件件说给我听。",
+                listOf("嗯。"),
+            )
+        )
+    }
+
+    @Test
+    fun `proactive request has no assistant chat turns to continue`() {
+        val messages = ProactiveRequestBuilder.build(
+            systemPrompt = "角色设定",
+            idleMinutes = 90,
+            unansweredCount = 0,
+            mode = ProactiveMode.IDLE,
+            recentUserTexts = listOf("我去上课了", "今晚想吃面"),
+            previousProactiveTexts = listOf("这是一条正常回复，不该被送到用户简报里"),
+        )
+        assertEquals(listOf("system", "user"), messages.map { it.role })
+        assertEquals("角色设定", messages.first().content)
+        assertEquals(0, messages.count { it.role == "assistant" })
+        assertTrue(messages.last().content.contains("这不是洛卡刚发来的消息"))
+        assertTrue(messages.last().content.contains("洛卡：我去上课了"))
+        assertTrue(messages.last().content.contains("洛卡：今晚想吃面"))
+        assertTrue(messages.last().content.contains("[PASS]"))
+        assertFalse(messages.last().content.contains("这是一条正常回复"))
+    }
+
+    @Test
+    fun `proactive briefing only lists short previous proactive openers`() {
+        val previous = "まだ起きてるかな。さっきから窓の外を見てたんだ。" + "ずっとそうしていた。".repeat(3)
+        val messages = ProactiveRequestBuilder.build(
+            systemPrompt = "角色",
+            idleMinutes = 180,
+            unansweredCount = 1,
+            mode = ProactiveMode.FREE,
+            recentUserTexts = emptyList(),
+            previousProactiveTexts = listOf(previous),
+        )
+        val briefing = messages.last().content
+        assertTrue(briefing.contains("不要接着写、改写或复用"))
+        assertTrue(briefing.contains("已经连续主动发了1条"))
+        assertFalse(briefing.contains(previous))
+        assertTrue(briefing.contains("…\n</最近背景>"))
+    }
+
+    @Test
+    fun `proactive briefing shortens and flattens user background`() {
+        val longText = "第一行\n第二行 " + "很长".repeat(200)
+        val briefing = ProactiveRequestBuilder.buildBriefing(
+            idleMinutes = 30,
+            unansweredCount = 0,
+            mode = ProactiveMode.FREE,
+            recentUserTexts = listOf(longText),
+        )
+        assertFalse(briefing.contains("\n第二行"))
+        assertTrue(briefing.contains("- 洛卡：第一行 第二行 很长"))
+        assertFalse(briefing.contains(longText))
+        assertTrue(briefing.contains("这里只是话题提示"))
+    }
 }
