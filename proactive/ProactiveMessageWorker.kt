@@ -336,6 +336,24 @@ class ProactiveMessageWorker(
                     .joinToString("\n") { it.text }.trim()
             }
             .filter { it.isNotBlank() }
+        // 硬拦截 1：用户最后一条是睡觉意图，且已经主动发过至少 1 条、离最后一次发言不足 6 小时，
+        // 不再为同一段沉默重复生成（避免一晚上连发多条晚安）。
+        val lastUserText = history.lastOrNull { it.role == MessageRole.USER }
+            ?.message?.parts?.filterIsInstance<UIMessagePart.Text>()
+            ?.joinToString("\n")?.trim().orEmpty()
+        val sleepKeywords = listOf("睡了", "睡觉", "晚安", "おやすみ", "寝る", "去睡", "困了")
+        val isSleepIntent = sleepKeywords.any { lastUserText.contains(it, ignoreCase = true) }
+        if (isSleepIntent && state.unanswered >= 1 && idleMinutes < 360) {
+            Log.d(TAG, "User went to sleep and already got proactive care, skip to avoid spam")
+            store.save(runningState.copy(lastRunStatus = "sleep_silence", runningLeaseUntil = 0L))
+            return false
+        }
+        // 硬拦截 2：未回复的连发达到 2 条后不再自言自语刷屏。
+        if (state.unanswered >= 2) {
+            Log.d(TAG, "Already sent 2 unanswered proactive messages, skip")
+            store.save(runningState.copy(lastRunStatus = "unanswered_limit", runningLeaseUntil = 0L))
+            return false
+        }
         val systemPrompt = buildSystemPrompt(
             assistant = assistant,
             idleMinutes = idleMinutes,
@@ -379,8 +397,25 @@ class ProactiveMessageWorker(
             )
             return true
         }
-        val replyText = extractReplyText(responseText)
-        if (replyText.isNullOrBlank() || replyText.contains("[PASS]", ignoreCase = true)) {
+        val cleaned = extractReplyText(responseText)
+            ?.replace(Regex("""<think(?:ing)?>[\s\S]*?</think(?:ing)?>"""), "")
+            ?.trim()
+        if (cleaned == null || cleaned.isBlank()) {
+            Log.d(TAG, "AI chose to skip")
+            store.save(
+                runningState.copy(
+                    lastRunStatus = "pass",
+                    runningLeaseUntil = 0L,
+                )
+            )
+            return false
+        }
+        val replyText = cleaned
+        if (replyText.equals("PASS", ignoreCase = true) ||
+            replyText.equals("[PASS]", ignoreCase = true) ||
+            replyText.startsWith("[PASS]", ignoreCase = true) ||
+            replyText.startsWith("PASS", ignoreCase = true)
+        ) {
             Log.d(TAG, "AI chose to skip")
             store.save(
                 runningState.copy(
