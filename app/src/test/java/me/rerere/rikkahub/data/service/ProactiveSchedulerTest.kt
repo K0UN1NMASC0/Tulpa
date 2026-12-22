@@ -257,7 +257,7 @@ class ProactiveSchedulerTest {
         assertTrue(ProactiveScheduler.isDuplicateProactiveReply("$old\n……你忙完记得看我一眼。", listOf(old)))
         assertTrue(
             ProactiveScheduler.isDuplicateProactiveReply(
-                "我还是忍不住想来找你，刚才在你旁边坐了很久",
+                old.dropLast(6),
                 listOf(old),
             )
         )
@@ -320,6 +320,6 @@ class ProactiveSchedulerTest {
         assertFalse(briefing.contains("\n第二行"))
         assertTrue(briefing.contains("- 洛卡：第一行 第二行 很长"))
         assertFalse(briefing.contains(longText))
-        assertTrue(briefing.contains("这里只是话题提示"))
+        assertTrue(briefing.contains("以上只是话题提示"))
     }
 }
