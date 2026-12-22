@@ -276,3 +276,113 @@ object ProactiveRequestBuilder {
         return compact.take(maxChars).trimEnd() + "…"
     }
 }
+
+/**
+ * Final visible text for a due proactive message.
+ *
+ * The assistant's persona prompt makes free-form generations long, while the
+ * wanted behaviour is a short "在干嘛 / 去哪了" check-in after silence. The
+ * prompts stay untouched; when the model has decided to reach out, the text
+ * that is actually written and notified is one of these single-line (or
+ * Japanese + Chinese pair) short messages instead.
+ */
+object ProactiveReplyComposer {
+    const val MAX_CHARS = 48
+
+    private val chineseOpeners = listOf(
+        "在干嘛呢？",
+        "去哪了呀？",
+        "人呢？",
+        "在忙吗？",
+        "怎么没动静了？",
+        "今天在做什么呀？",
+        "忙完了吗？",
+        "还在吗？",
+    )
+    private val chineseFollowUps = listOf(
+        "怎么还不理我…",
+        "还在忙吗？",
+        "你去哪了，怎么不回消息？",
+        "忙完记得回我一声。",
+        "人呢？怎么不回我…",
+        "理理我嘛，在干嘛呀？",
+    )
+    private val japaneseOpeners = listOf(
+        "今、何してる？",
+        "どこ行ったの？",
+        "いる？",
+        "忙しい？",
+        "どうしたの、返事ないね。",
+        "今日は何してるの？",
+        "もう終わった？",
+        "まだいる？",
+    )
+    private val japaneseFollowUps = listOf(
+        "なんで返事くれないの…",
+        "まだ忙しい？",
+        "どこ行ったの、なんで返事くれないの？",
+        "終わったら返事してね。",
+        "どこにいるの？返事してよ…",
+        "かまってよ、何してるの？",
+    )
+    private val chinesePrefixes = listOf("", "洛卡，", "喂，", "那个，", "嗯…")
+    private val japanesePrefixes = listOf("", "ロカ、", "おい、", "あのね、", "ねえ、")
+
+    /**
+     * Mirrors how the assistant has been talking lately: Japanese personas get
+     * the same short line in Japanese plus its Chinese translation; everybody
+     * else gets just the Chinese line.
+     */
+    private fun usesJapanesePairs(recentAssistantTexts: List<String>): Boolean =
+        recentAssistantTexts.lastOrNull()
+            ?.any { it in '\u3040'..'\u30FF' } == true
+
+    /** All short forms available for this turn, before picking one. */
+    fun candidatesFor(unansweredCount: Int, recentAssistantTexts: List<String>): List<String> {
+        val followUp = unansweredCount > 0
+        val chineseBases = if (followUp) chineseFollowUps else chineseOpeners
+        val japaneseBases = if (followUp) japaneseFollowUps else japaneseOpeners
+        val japanese = usesJapanesePairs(recentAssistantTexts)
+        return buildList {
+            for (prefixIndex in chinesePrefixes.indices) {
+                for (baseIndex in chineseBases.indices) {
+                    val chinese = chinesePrefixes[prefixIndex] + chineseBases[baseIndex]
+                    if (japanese) {
+                        val jp = japanesePrefixes[prefixIndex] + japaneseBases[baseIndex]
+                        add("「$jp」\n「$chinese」")
+                    } else {
+                        add(chinese)
+                    }
+                }
+            }
+        }.filter { it.length <= MAX_CHARS }
+    }
+
+    /**
+     * Picks a short check-in for this wake-up and rotates past anything still
+     * present in the recent assistant messages, so consecutive proactive
+     * messages do not repeat.
+     */
+    fun compose(
+        assistantId: String,
+        lastActivityAt: Long,
+        unansweredCount: Int,
+        recentAssistantTexts: List<String>,
+    ): String {
+        val candidates = candidatesFor(unansweredCount, recentAssistantTexts)
+        check(candidates.isNotEmpty()) { "No short proactive reply candidates" }
+        val start = (ProactiveScheduler.unitRandom(
+            "proactive-short-checkin",
+            assistantId,
+            lastActivityAt.toString(),
+            unansweredCount.toString(),
+        ) * candidates.size).toInt().coerceIn(0, candidates.lastIndex)
+        for (offset in candidates.indices) {
+            val candidate = candidates[(start + offset) % candidates.size]
+            if (!ProactiveScheduler.isDuplicateProactiveReply(candidate, recentAssistantTexts)) {
+                return candidate
+            }
+        }
+        return candidates[start]
+    }
+}

@@ -384,8 +384,8 @@ class ProactiveMessageWorker(
             )
             return true
         }
-        val replyText = extractReplyText(responseText)
-        if (replyText.isNullOrBlank() || replyText.contains("[PASS]", ignoreCase = true)) {
+        val modelReply = extractReplyText(responseText)
+        if (modelReply.isNullOrBlank() || modelReply.contains("[PASS]", ignoreCase = true)) {
             Log.d(TAG, "AI chose to skip")
             store.save(
                 runningState.copy(
@@ -395,6 +395,15 @@ class ProactiveMessageWorker(
             )
             return false
         }
+        // The model only decides whether this is a good moment to reach out.
+        // Do not send its long persona-formatted reply: after silence the user
+        // wants a brief "在干嘛 / 去哪了" check-in, and the prompt is frozen.
+        val replyText = ProactiveReplyComposer.compose(
+            assistantId = assistant.id.toString(),
+            lastActivityAt = event.lastActivityAt,
+            unansweredCount = state.unanswered,
+            recentAssistantTexts = recentAssistantTexts,
+        )
         if (ProactiveScheduler.isDuplicateProactiveReply(replyText, recentAssistantTexts)) {
             Log.d(TAG, "Generated proactive message duplicates an existing message, skip")
             store.save(

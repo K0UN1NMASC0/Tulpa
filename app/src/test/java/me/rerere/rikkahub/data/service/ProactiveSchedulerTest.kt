@@ -322,4 +322,56 @@ class ProactiveSchedulerTest {
         assertFalse(briefing.contains(longText))
         assertTrue(briefing.contains("以上只是话题提示"))
     }
+
+    @Test
+    fun `short check-ins are brief colloquial questions in both languages`() {
+        val chinese = ProactiveReplyComposer.candidatesFor(0, emptyList())
+        val japanese = ProactiveReplyComposer.candidatesFor(
+            0,
+            listOf("「……今日は何してた？」\n「……今天做了什么？」"),
+        )
+        assertTrue(chinese.isNotEmpty())
+        assertTrue(japanese.isNotEmpty())
+        for (candidate in chinese + japanese) {
+            assertTrue(candidate.isNotBlank())
+            assertTrue(candidate.length <= ProactiveReplyComposer.MAX_CHARS)
+            assertFalse(candidate.contains("[PASS]"))
+            for (line in candidate.lines()) {
+                assertTrue(line.trim().isNotEmpty())
+            }
+        }
+        assertTrue(chinese.any { it.contains("在干嘛") })
+        assertTrue(chinese.any { it.contains("去哪了") })
+        assertTrue(chinese.none { it.contains("「") })
+        assertTrue(japanese.all { it.startsWith("「") && it.contains("」\n「") })
+        assertTrue(japanese.any { it.contains("何してる") && it.contains("在干嘛") })
+    }
+
+    @Test
+    fun `short check-ins rotate past recent proactive messages`() {
+        val recent = mutableListOf<String>()
+        val picked = mutableSetOf<String>()
+        repeat(10) {
+            val reply = ProactiveReplyComposer.compose(
+                assistantId = "assistant",
+                lastActivityAt = 1_000_000L,
+                unansweredCount = 0,
+                recentAssistantTexts = recent.toList(),
+            )
+            assertTrue("short check-in should not repeat: $reply", picked.add(reply))
+            assertTrue(reply.length <= ProactiveReplyComposer.MAX_CHARS)
+            recent.add(reply)
+        }
+        assertEquals(10, picked.size)
+    }
+
+    @Test
+    fun `unanswered check-ins use the follow-up wording`() {
+        val first = ProactiveReplyComposer.candidatesFor(0, emptyList()).toSet()
+        val followUp = ProactiveReplyComposer.candidatesFor(1, emptyList())
+        assertTrue(followUp.isNotEmpty())
+        assertTrue((followUp.toSet() - first).isNotEmpty())
+        assertTrue(followUp.none { it in first })
+        assertTrue(followUp.any { it.contains("理我") || it.contains("还在忙") || it.contains("回我") })
+    }
 }
