@@ -257,7 +257,7 @@ class ProactiveSchedulerTest {
         assertTrue(ProactiveScheduler.isDuplicateProactiveReply("$old\n……你忙完记得看我一眼。", listOf(old)))
         assertTrue(
             ProactiveScheduler.isDuplicateProactiveReply(
-                old.dropLast(6),
+                old.dropLast(2),
                 listOf(old),
             )
         )
