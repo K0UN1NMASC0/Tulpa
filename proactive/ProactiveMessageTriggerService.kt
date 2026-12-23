@@ -142,7 +142,6 @@ class ProactiveMessageTriggerService : Service() {
             appendLine("## 主动消息")
             appendLine("距上次聊天约${idleMinutes}分钟。")
             appendLine("你现在可以主动给用户发一条消息。")
-            appendLine("这是一次系统在后台触发的生成请求，不是用户给你发的新消息；对话记录里的最后一条才是用户真实说的话。")
             appendLine("规则：")
             appendLine("- 没什么好说的，或用户刚说了去睡觉且不到5小时 → 只回复 [PASS]")
             appendLine("- 不要复述上一轮内容，发新话题或自然的关心")
@@ -165,6 +164,7 @@ class ProactiveMessageTriggerService : Service() {
                     put(JSONObject().put("role", role).put("content", text))
                 }
             }
+            put(JSONObject().put("role", "user").put("content", "请决定是否发消息。没话说就回复 [PASS]。"))
         }
 
         val body = JSONObject().put("model", modelId)

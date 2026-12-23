@@ -7,8 +7,6 @@ import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
 import me.rerere.ai.core.MessageRole
@@ -56,7 +54,6 @@ class ProactiveMessageWorker(
         private const val TAG = "ProactiveWorker"
         private const val PENDING_GRACE_MS = 30 * 60_000L
         private const val LEASE_MS = 4 * 60_000L
-        private val runLock = Mutex()
 
         private val httpClient = OkHttpClient.Builder()
             .connectTimeout(30, TimeUnit.SECONDS)
@@ -176,11 +173,7 @@ class ProactiveMessageWorker(
     }
 
     /** Returns true when the run should be retried by WorkManager. */
-    private suspend fun runCheck(force: Boolean): Boolean = runLock.withLock {
-        runCheckLocked(force)
-    }
-
-    private suspend fun runCheckLocked(force: Boolean): Boolean {
+    private suspend fun runCheck(force: Boolean): Boolean {
         val settings = settingsStore.settingsFlow.first()
         val currentAssistant = settings.getCurrentAssistant()
         val store = ProactiveStateStore(ctx)
@@ -261,18 +254,6 @@ class ProactiveMessageWorker(
             dailyLimit = prefs.getInt("proactive_daily_limit", 6).coerceAtLeast(1),
         )
 
-        if (chatService.hasActiveGeneration()) {
-            val currentState = store.load()
-            store.save(
-                currentState.copy(
-                    lastRunAt = now,
-                    lastRunStatus = "generation_active",
-                )
-            )
-            Log.d(TAG, "Assistant is generating, skip proactive check")
-            return false
-        }
-
         var state = store.load()
         state = ProactiveScheduler.resetUnansweredIfReplied(state, lastUserMessageAt)
         val plan = if (force) {
@@ -329,31 +310,6 @@ class ProactiveMessageWorker(
 
         val idleMinutes = ((now - event.lastActivityAt).coerceAtLeast(0L) / 60_000L).toInt()
         val history = timed.takeLast(12)
-        val recentAssistantTexts = history
-            .filter { it.role == MessageRole.ASSISTANT }
-            .map { item ->
-                item.message.parts.filterIsInstance<UIMessagePart.Text>()
-                    .joinToString("\n") { it.text }.trim()
-            }
-            .filter { it.isNotBlank() }
-        // 硬拦截 1：用户最后一条是睡觉意图，且已经主动发过至少 1 条、离最后一次发言不足 6 小时，
-        // 不再为同一段沉默重复生成（避免一晚上连发多条晚安）。
-        val lastUserText = history.lastOrNull { it.role == MessageRole.USER }
-            ?.message?.parts?.filterIsInstance<UIMessagePart.Text>()
-            ?.joinToString("\n")?.trim().orEmpty()
-        val sleepKeywords = listOf("睡了", "睡觉", "晚安", "おやすみ", "寝る", "去睡", "困了")
-        val isSleepIntent = sleepKeywords.any { lastUserText.contains(it, ignoreCase = true) }
-        if (isSleepIntent && state.unanswered >= 1 && idleMinutes < 360) {
-            Log.d(TAG, "User went to sleep and already got proactive care, skip to avoid spam")
-            store.save(runningState.copy(lastRunStatus = "sleep_silence", runningLeaseUntil = 0L))
-            return false
-        }
-        // 硬拦截 2：未回复的连发达到 2 条后不再自言自语刷屏。
-        if (state.unanswered >= 2) {
-            Log.d(TAG, "Already sent 2 unanswered proactive messages, skip")
-            store.save(runningState.copy(lastRunStatus = "unanswered_limit", runningLeaseUntil = 0L))
-            return false
-        }
         val systemPrompt = buildSystemPrompt(
             assistant = assistant,
             idleMinutes = idleMinutes,
@@ -376,6 +332,7 @@ class ProactiveMessageWorker(
                     put(JSONObject().put("role", role).put("content", text))
                 }
             }
+            put(JSONObject().put("role", "user").put("content", "请决定是否发消息。没话说就回复 [PASS]。"))
         }
         val maxTokens = prefs.getInt("proactive_max_tokens", 800).coerceAtLeast(16)
         val bodyJson = JSONObject()
@@ -397,50 +354,12 @@ class ProactiveMessageWorker(
             )
             return true
         }
-        val cleaned = extractReplyText(responseText)
-            ?.replace(Regex("""<think(?:ing)?>[\s\S]*?</think(?:ing)?>"""), "")
-            ?.trim()
-        if (cleaned == null || cleaned.isBlank()) {
+        val replyText = extractReplyText(responseText)
+        if (replyText.isNullOrBlank() || replyText.contains("[PASS]", ignoreCase = true)) {
             Log.d(TAG, "AI chose to skip")
             store.save(
                 runningState.copy(
                     lastRunStatus = "pass",
-                    runningLeaseUntil = 0L,
-                )
-            )
-            return false
-        }
-        val replyText = cleaned
-        if (replyText.equals("PASS", ignoreCase = true) ||
-            replyText.equals("[PASS]", ignoreCase = true) ||
-            replyText.startsWith("[PASS]", ignoreCase = true) ||
-            replyText.startsWith("PASS", ignoreCase = true)
-        ) {
-            Log.d(TAG, "AI chose to skip")
-            store.save(
-                runningState.copy(
-                    lastRunStatus = "pass",
-                    runningLeaseUntil = 0L,
-                )
-            )
-            return false
-        }
-        if (ProactiveScheduler.isDuplicateProactiveReply(replyText, recentAssistantTexts)) {
-            Log.d(TAG, "Generated proactive message duplicates an existing message, skip")
-            store.save(
-                runningState.copy(
-                    lastRunStatus = "duplicate",
-                    runningLeaseUntil = 0L,
-                )
-            )
-            return false
-        }
-        if (chatService.hasActiveGeneration()) {
-            Log.d(TAG, "Assistant generation started, drop proactive result")
-            store.save(
-                state.copy(
-                    lastRunAt = now,
-                    lastRunStatus = "generation_active",
                     runningLeaseUntil = 0L,
                 )
             )
@@ -571,16 +490,13 @@ class ProactiveMessageWorker(
         val currentTimeStr = SimpleDateFormat("yyyy年MM月dd日 HH:mm EEEE", Locale.CHINESE).format(Date(now))
         val defaultPrompt = """## 主动消息
 距上次聊天约${idleMinutes}分钟。
-用户一直没有回复。现在是你在用户沉默后主动发一条全新的消息，不是续写你上一条回复。
-自然地说说你刚才去做了什么、等了多久/怎么发现对方没回，再来问问对方在干嘛或为什么没理你。
-只输出一条要主动发给用户的自然消息；不需要发送时只输出 [PASS]。
+你现在可以主动给用户发一条消息。
 
-本次模式：${if (mode == ProactiveMode.IDLE) "在刚才的聊天之后自然延伸（idle，但不要续写最后一条消息）" else "开启新话题（free）"}
+本次模式：${if (mode == ProactiveMode.IDLE) "接续刚才的话题（idle）" else "自由开启新话题（free）"}
 
 规则：
 - 没什么好说的，或用户刚说了去睡觉且不到5小时 → 只回复 [PASS]
-- 不要续写、复述上一轮内容，也不要模仿之前几条主动消息的句式；即使开启新话题，也要以“沉默后主动找对方”的口吻开口
-- 不要每句都播报“又过了一小时”，可以提你刚才去做了什么，但语气要自然、每次不同
+- 不要复述上一轮内容，也不要模仿之前几条主动消息的句式，发新话题或自然的关心
 - 不要提及你是定时触发的，像突然想到什么一样开口
 - 直接输出想说的话，不要加任何解释
 - 如果用户正在忙或刚发来的最后一条消息还没被你回复，只回复 [PASS]
@@ -608,6 +524,13 @@ class ProactiveMessageWorker(
                 appendLine()
             }
             appendLine(proactivePrompt)
+            if (unansweredCount > 0) {
+                appendLine()
+                appendLine("⚠️ 你已经连续发了 ${unansweredCount} 条消息，用户【都还没有回复】（大概在睡觉/忙/离开）。")
+                appendLine("这不是新的对话，是同一段沉默的延续。绝对不要重复之前那几条的语气和内容。")
+                appendLine("时间是【累加】的：如果上一条说'过了一会儿'，现在应该是'过了更久'。要体现出时间在流逝、情绪在变化（比如从期待→无聊→困→放弃等待→自言自语），而不是每条都重复'又过了一小时'这种同款台词。")
+                appendLine("如果实在没有新的话可说，直接回复 [PASS]，不要硬发。")
+            }
         }
     }
 

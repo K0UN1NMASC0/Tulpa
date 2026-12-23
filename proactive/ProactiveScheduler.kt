@@ -76,6 +76,7 @@ object ProactiveScheduler {
 
         val unanswered = state.unanswered.coerceAtLeast(0)
         val minGapMinutes = config.minGapMinutes.coerceAtLeast(1L)
+        val maxGapMinutes = maxOf(config.maxGapMinutes, minGapMinutes)
         val periodMinutes = config.periodMinutes.coerceAtLeast(1L)
 
         if (unanswered >= config.maxUnanswered.coerceAtLeast(1)) {
@@ -99,15 +100,17 @@ object ProactiveScheduler {
         }
 
         val gaps = event.replyGapsMinutes.filter { it > 0L }.takeLast(7)
+        val away = (now - event.lastActivityAt).coerceAtLeast(0L)
         if (event.lastActor == ProactiveActor.ASSISTANT &&
             unanswered == 0 &&
             gaps.size >= 2 &&
+            away <= maxGapMinutes * MINUTE_MS &&
             state.lastWakeAt < event.lastActivityAt
         ) {
-            val random = unitRandom(seed, event.conversationKey, "free", event.lastActivityAt.toString())
-            val gapMinutes = (periodMinutes * (0.85 + 0.30 * random))
+            val random = unitRandom(seed, event.conversationKey, event.revision, "idle")
+            val gapMinutes = (median(gaps) * (3.0 + random))
                 .roundToLong()
-                .coerceAtLeast(minGapMinutes)
+                .coerceIn(minGapMinutes, maxGapMinutes)
             val dueAt = event.lastActivityAt + gapMinutes * MINUTE_MS
             val slot = "idle:${event.revision}"
             return if (now >= dueAt) {
@@ -159,15 +162,5 @@ object ProactiveScheduler {
         }
         val value = hash ushr 11
         return value.toDouble() / 9007199254740992.0
-    }
-
-    /** 归一化后用于拦截主动消息完全重复（去空白、标点和表情）。 */
-    fun normalizeForDedupe(text: String): String =
-        text.filter { it.isLetterOrDigit() }.lowercase()
-
-    fun isDuplicateProactiveReply(reply: String, recentAssistantTexts: List<String>): Boolean {
-        val normalized = normalizeForDedupe(reply)
-        if (normalized.isBlank()) return true
-        return recentAssistantTexts.any { normalizeForDedupe(it) == normalized }
     }
 }
