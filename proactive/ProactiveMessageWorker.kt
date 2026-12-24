@@ -373,15 +373,11 @@ class ProactiveMessageWorker(
         val freshLastIsUser = freshLast?.role == MessageRole.USER
         val sourceUserMessage = freshTimed.lastOrNull { it.role == MessageRole.USER }
         val sourceUserMessageId = sourceUserMessage?.message?.id?.toString() ?: ""
-        val sourceSettled = sourceUserMessage != null &&
-            freshTimed.any { it.role == MessageRole.ASSISTANT && it.at > sourceUserMessage.at }
         val runState = runningState.copy(sourceUserMessageId = sourceUserMessageId)
         store.save(runState)
 
         when (val guard = ProactiveMessageLogic.shouldSkipBeforeGenerate(
             lastMessageIsUser = freshLastIsUser,
-            mode = plan.mode?.name ?: ProactiveMode.FREE.name,
-            sourceSettled = sourceSettled,
         )) {
             is ProactiveMessageLogic.ProactiveGuard.Skip -> {
                 store.save(
@@ -415,14 +411,8 @@ class ProactiveMessageWorker(
         )
         val idleMinutes = ((now - freshLastActivityAt).coerceAtLeast(0L) / 60_000L).toInt()
         val history = freshTimed.takeLast(12)
-        val systemPrompt = buildSystemPrompt(
-            assistant = assistant,
-            idleMinutes = idleMinutes,
-            unansweredCount = state.unanswered,
-            mode = plan.mode ?: ProactiveMode.FREE,
-            now = now,
-            customPrompt = prefs.getString("proactive_custom_prompt", "") ?: "",
-        )
+        val systemPrompt = buildSystemPrompt(assistant)
+        val silenceContext = ProactiveMessageLogic.buildSilenceContext(now, idleMinutes)
         val historyItems = history.map { item ->
             val role = when (item.role) {
                 MessageRole.USER -> "user"
@@ -434,7 +424,7 @@ class ProactiveMessageWorker(
             ProactiveHistoryItem(role, text)
         }
         val messages = JSONArray().apply {
-            ProactiveMessageLogic.buildMessages(systemPrompt, historyItems).forEach { msg ->
+            ProactiveMessageLogic.buildMessages(systemPrompt, historyItems, silenceContext).forEach { msg ->
                 put(JSONObject().put("role", msg.role).put("content", msg.content))
             }
         }
@@ -631,59 +621,21 @@ class ProactiveMessageWorker(
         }
     }
 
-    private fun buildSystemPrompt(
-        assistant: Assistant,
-        idleMinutes: Int,
-        unansweredCount: Int,
-        mode: ProactiveMode,
-        now: Long,
-        customPrompt: String,
-    ): String {
-        val currentTimeStr = SimpleDateFormat("yyyy年MM月dd日 HH:mm EEEE", Locale.CHINESE).format(Date(now))
-        val defaultPrompt = """## 主动消息
-距上次聊天约${idleMinutes}分钟。
-你现在可以主动给用户发一条消息。
-
-本次模式：${if (mode == ProactiveMode.IDLE) "接续刚才的话题（idle）" else "自由开启新话题（free）"}
-
-规则：
-- 没什么好说的，或用户刚说了去睡觉且不到5小时 → 只回复 [PASS]
-- 不要复述上一轮内容，也不要模仿之前几条主动消息的句式，发新话题或自然的关心
-- 不要提及你是定时触发的，像突然想到什么一样开口
-- 直接输出想说的话，不要加任何解释
-- 如果用户正在忙或刚发来的最后一条消息还没被你回复，只回复 [PASS]
-
-⚠️ 绝对禁止：
-- 绝对不能催促用户休息、睡觉或作息相关的事。用户极度反感这类提醒，会-1好感度。
-- 如果对话氛围是严肃/难过/低落的，不要突然发色情或调情内容。先判断当前情绪语境。
-- 不要在用户明显心情不好时发轻浮玩笑。"""
-        val proactivePrompt = if (customPrompt.isNotBlank()) {
-            customPrompt
-                .replace("\${idleMinutes}", idleMinutes.toString())
-                .replace("\${unansweredProactiveCount}", unansweredCount.toString())
-        } else defaultPrompt
-
+    /**
+     * 主动消息只用助手原本的 systemPrompt（人格/规则原样不动）和可选的情书数据，
+     * 不再拼接「## 主动消息」这类单独的提示词；时间与沉默事实由 buildSilenceContext 提供。
+     */
+    private fun buildSystemPrompt(assistant: Assistant): String {
         return buildString {
             if (assistant.systemPrompt.isNotBlank()) {
                 appendLine(assistant.systemPrompt)
                 appendLine()
             }
-            appendLine("<time_reminder>现在时间：$currentTimeStr</time_reminder>")
-            appendLine()
             getTodayLoveLetter()?.let { letter ->
                 appendLine("<today_love_letter>今日の情書：$letter</today_love_letter>")
-                appendLine("如果合适的话，可以把今天的情书融入你的主动消息中（不要原封不动复制，用你自己的方式表达）。")
                 appendLine()
             }
-            appendLine(proactivePrompt)
-            if (unansweredCount > 0) {
-                appendLine()
-                appendLine("⚠️ 你已经连续发了 ${unansweredCount} 条消息，用户【都还没有回复】（大概在睡觉/忙/离开）。")
-                appendLine("这不是新的对话，是同一段沉默的延续。绝对不要重复之前那几条的语气和内容。")
-                appendLine("时间是【累加】的：如果上一条说'过了一会儿'，现在应该是'过了更久'。要体现出时间在流逝、情绪在变化（比如从期待→无聊→困→放弃等待→自言自语），而不是每条都重复'又过了一小时'这种同款台词。")
-                appendLine("如果实在没有新的话可说，直接回复 [PASS]，不要硬发。")
-            }
-        }
+        }.trimEnd()
     }
 
     private fun checkAndGenerateMonthlyLoveLetters(

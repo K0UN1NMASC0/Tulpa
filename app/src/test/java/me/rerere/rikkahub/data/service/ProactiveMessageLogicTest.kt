@@ -9,22 +9,25 @@ class ProactiveMessageLogicTest {
 
     @Test
     fun buildMessagesNeverInjectsSyntheticUserTrigger() {
+        val silence = ProactiveMessageLogic.buildSilenceContext(now = 1_700_000_000_000L, idleMinutes = 42)
         val messages = ProactiveMessageLogic.buildMessages(
             systemPrompt = "人设",
             history = listOf(
                 ProactiveHistoryItem("user", "你好"),
                 ProactiveHistoryItem("assistant", "嗨"),
             ),
+            silenceContext = silence,
         )
-        // 最后一条是 system 触发指令，而不是伪造的 user 消息。
+        // 最后一条是只陈述时间与沉默事实的 system 上下文，而不是伪造的 user 消息。
         assertEquals("system", messages.last().role)
-        assertEquals(ProactiveMessageLogic.TRIGGER_INSTRUCTION, messages.last().content)
+        assertEquals(silence, messages.last().content)
         // 全程不存在任何 role:user 的临时触发消息。
         assertEquals(listOf("你好"), messages.filter { it.role == "user" }.map { it.content })
     }
 
     @Test
     fun buildMessagesKeepsHistoryAndDropsBlanksAndNonChatRoles() {
+        val silence = "<time_reminder>test</time_reminder>"
         val messages = ProactiveMessageLogic.buildMessages(
             systemPrompt = "sys",
             history = listOf(
@@ -33,13 +36,14 @@ class ProactiveMessageLogicTest {
                 ProactiveHistoryItem("system", "不该出现"),
                 ProactiveHistoryItem("assistant", "嗨"),
             ),
+            silenceContext = silence,
         )
         assertEquals(
             listOf(
                 ProactiveRequestMessage("system", "sys"),
                 ProactiveRequestMessage("user", "你好"),
                 ProactiveRequestMessage("assistant", "嗨"),
-                ProactiveRequestMessage("system", ProactiveMessageLogic.TRIGGER_INSTRUCTION),
+                ProactiveRequestMessage("system", silence),
             ),
             messages,
         )
@@ -69,37 +73,40 @@ class ProactiveMessageLogicTest {
     }
 
     @Test
-    fun triggerInstructionIsSelfContainedAndInternal() {
-        val t = ProactiveMessageLogic.TRIGGER_INSTRUCTION
-        assertTrue(t.contains("[PASS]"))
-        assertTrue(t.contains("这不是用户发来的消息"))
-        assertTrue(t.contains("历史里最后一条是 user 消息"))
-        assertTrue(t.contains("绝不允许重新解释、回应或续写用户最近那条消息"))
+    fun silenceContextOnlyStatesFactsWithoutInstructionsOrPass() {
+        val silence = ProactiveMessageLogic.buildSilenceContext(now = 1_700_000_000_000L, idleMinutes = 42)
+        assertTrue(silence.contains("现在时间："))
+        assertTrue(silence.contains("42 分钟"))
+        assertTrue(silence.contains("还没有回复"))
+        // 不再有「主动消息提示词」、不再要求模型决定是否发送 / 输出 [PASS]。
+        assertFalse(silence.contains("[PASS]"))
+        assertFalse(silence.contains("PASS"))
+        assertFalse(silence.contains("请决定"))
+        assertFalse(silence.contains("主动消息"))
+        assertFalse(silence.contains("主动巡检"))
+        assertFalse(silence.contains("新话题"))
+    }
+
+    @Test
+    fun silenceContextHandlesJustSentMessage() {
+        val silence = ProactiveMessageLogic.buildSilenceContext(now = 1_700_000_000_000L, idleMinutes = 0)
+        assertTrue(silence.contains("不到 1 分钟"))
+        assertFalse(silence.contains("0 分钟"))
     }
 
     @Test
     fun shouldSkipBeforeGenerateSkipsUnansweredUser() {
-        // 最后一条是用户消息（还没被回复）时，无论哪种模式都跳过。
-        val idle = ProactiveMessageLogic.shouldSkipBeforeGenerate(true, "IDLE", false)
-        assertTrue(idle is ProactiveMessageLogic.ProactiveGuard.Skip)
-        assertEquals("waiting_assistant", (idle as ProactiveMessageLogic.ProactiveGuard.Skip).reason)
-        val free = ProactiveMessageLogic.shouldSkipBeforeGenerate(true, "FREE", false)
-        assertTrue(free is ProactiveMessageLogic.ProactiveGuard.Skip)
+        // 最后一条是用户消息（还没被回复）时跳过，等普通回复先完成。
+        val guard = ProactiveMessageLogic.shouldSkipBeforeGenerate(true)
+        assertTrue(guard is ProactiveMessageLogic.ProactiveGuard.Skip)
+        assertEquals("waiting_assistant", (guard as ProactiveMessageLogic.ProactiveGuard.Skip).reason)
     }
 
     @Test
-    fun shouldSkipBeforeGenerateSkipsIdleWhenSourceSettled() {
-        // IDLE「接续话题」在源用户消息已被普通回复处理后必须跳过（否则复读）。
-        val idleSettled = ProactiveMessageLogic.shouldSkipBeforeGenerate(false, "IDLE", true)
-        assertTrue(idleSettled is ProactiveMessageLogic.ProactiveGuard.Skip)
-        assertEquals("idle_source_handled", (idleSettled as ProactiveMessageLogic.ProactiveGuard.Skip).reason)
-    }
-
-    @Test
-    fun shouldSkipBeforeGenerateAllowsFreeAndUnsettledIdle() {
-        // FREE（自由开新话题）即使源已处理也放行，功能仍可用。
-        assertTrue(ProactiveMessageLogic.shouldSkipBeforeGenerate(false, "FREE", true) is ProactiveMessageLogic.ProactiveGuard.Proceed)
-        // IDLE 在源未处理（首次/主动消息之后）时放行。
-        assertTrue(ProactiveMessageLogic.shouldSkipBeforeGenerate(false, "IDLE", false) is ProactiveMessageLogic.ProactiveGuard.Proceed)
+    fun shouldSkipBeforeGenerateAllowsAfterNormalReply() {
+        // 普通回复已完成后（最后一条是助手自己的回复）→ 放行，让引擎在沉默后自然追问。
+        assertTrue(
+            ProactiveMessageLogic.shouldSkipBeforeGenerate(false) is ProactiveMessageLogic.ProactiveGuard.Proceed
+        )
     }
 }
