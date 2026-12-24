@@ -356,8 +356,65 @@ class ProactiveMessageWorker(
 
         checkAndGenerateMonthlyLoveLetters(baseUrls, apiKey, models, modelId)
 
-        val idleMinutes = ((now - event.lastActivityAt).coerceAtLeast(0L) / 60_000L).toInt()
-        val history = timed.takeLast(12)
+        // 情书生成可能耗时较长，普通回复可能在此期间完成，导致上面的 timed 快照过期。
+        // 重读一次会话，基于最新状态决定是否生成、以及以哪条源用户消息为准。
+        val freshConversation = conversation?.let { c ->
+            conversationRepository.getRecentConversations(assistant.id, limit = 50)
+                .firstOrNull { it.id == c.id } ?: c
+        } ?: conversationRepository.getRecentConversations(assistant.id, limit = 20).maxByOrNull { it.updateAt }
+        val freshTimed = freshConversation?.currentMessages.orEmpty()
+            .mapNotNull { message ->
+                if (message.role != MessageRole.USER && message.role != MessageRole.ASSISTANT) return@mapNotNull null
+                val at = message.createdAt.toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds()
+                TimedMessage(message, at, message.role)
+            }
+            .sortedBy { it.at }
+        val freshLast = freshTimed.lastOrNull()
+        val freshLastIsUser = freshLast?.role == MessageRole.USER
+        val sourceUserMessage = freshTimed.lastOrNull { it.role == MessageRole.USER }
+        val sourceUserMessageId = sourceUserMessage?.message?.id?.toString() ?: ""
+        val sourceSettled = sourceUserMessage != null &&
+            freshTimed.any { it.role == MessageRole.ASSISTANT && it.at > sourceUserMessage.at }
+        val runState = runningState.copy(sourceUserMessageId = sourceUserMessageId)
+        store.save(runState)
+
+        when (val guard = ProactiveMessageLogic.shouldSkipBeforeGenerate(
+            lastMessageIsUser = freshLastIsUser,
+            mode = plan.mode?.name ?: ProactiveMode.FREE.name,
+            sourceSettled = sourceSettled,
+        )) {
+            is ProactiveMessageLogic.ProactiveGuard.Skip -> {
+                store.save(
+                    runState.copy(
+                        lastRunStatus = guard.reason,
+                        runningLeaseUntil = 0L,
+                    )
+                )
+                Log.d(TAG, "Skip before generate: reason=${guard.reason}")
+                debug.append(
+                    ProactiveDebugEntry(
+                        timestamp = now,
+                        source = "worker",
+                        trigger = triggerLabel,
+                        mode = plan.mode?.name ?: "",
+                        lastRole = freshLast?.role?.name ?: "NONE",
+                        lastUserReplied = freshLast?.role == MessageRole.ASSISTANT,
+                        userMessageCount = freshTimed.count { it.role == MessageRole.USER },
+                        outcome = "skipped",
+                        reason = guard.reason,
+                    )
+                )
+                return false
+            }
+            else -> Unit
+        }
+
+        val freshLastActivityAt = maxOf(
+            freshConversation?.updateAt?.toEpochMilli() ?: now,
+            freshLast?.at ?: 0L,
+        )
+        val idleMinutes = ((now - freshLastActivityAt).coerceAtLeast(0L) / 60_000L).toInt()
+        val history = freshTimed.takeLast(12)
         val systemPrompt = buildSystemPrompt(
             assistant = assistant,
             idleMinutes = idleMinutes,
@@ -393,7 +450,7 @@ class ProactiveMessageWorker(
         if (responseText == null) {
             Log.e(TAG, "API error: all URLs unreachable")
             store.save(
-                state.copy(
+                runState.copy(
                     lastRunAt = now,
                     lastRunStatus = "api_error",
                     runningLeaseUntil = 0L,
@@ -418,7 +475,7 @@ class ProactiveMessageWorker(
         if (replyText == null || ProactiveMessageLogic.isPass(replyText)) {
             Log.d(TAG, "AI chose to skip")
             store.save(
-                runningState.copy(
+                runState.copy(
                     lastRunStatus = "pass",
                     runningLeaseUntil = 0L,
                 )

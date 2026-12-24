@@ -28,6 +28,9 @@ class ProactiveStateStore(context: Context) {
         lastDeliveredMessageId = prefs.getString("state_last_delivered", "") ?: "",
         dailyDay = prefs.getString("state_daily_day", "") ?: "",
         dailyDelivered = prefs.getInt("state_daily_delivered", 0),
+        sourceUserMessageId = prefs.getString("state_source_user", "") ?: "",
+        handledUserMessageId = prefs.getString("state_handled_user", "") ?: "",
+        handledUserMessageAt = prefs.getLong("state_handled_at", 0L),
     )
 
     fun save(state: ProactiveState) {
@@ -43,7 +46,29 @@ class ProactiveStateStore(context: Context) {
             .putString("state_last_delivered", state.lastDeliveredMessageId)
             .putString("state_daily_day", state.dailyDay)
             .putInt("state_daily_delivered", state.dailyDelivered)
+            .putString("state_source_user", state.sourceUserMessageId)
+            .putString("state_handled_user", state.handledUserMessageId)
+            .putLong("state_handled_at", state.handledUserMessageAt)
             .commit()
+    }
+
+    /** 普通回复成功后，把最后一条用户消息标记为「已处理」，并清掉上一轮的源标记。 */
+    fun markUserMessageHandled(userMessageId: String, at: Long) {
+        if (userMessageId.isBlank()) return
+        val state = load()
+        save(
+            state.copy(
+                handledUserMessageId = userMessageId,
+                handledUserMessageAt = at,
+                sourceUserMessageId = "",
+            )
+        )
+    }
+
+    /** 该用户消息是否已被普通回复处理过（即其后已存在普通 assistant 回复）。 */
+    fun isUserMessageHandled(userMessageId: String): Boolean {
+        if (userMessageId.isBlank()) return false
+        return load().handledUserMessageId == userMessageId
     }
 
     fun loadPending(): ProactivePending? {

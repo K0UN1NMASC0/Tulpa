@@ -98,6 +98,11 @@ class ProactiveMessageReceiver : BroadcastReceiver() {
             Log.d(TAG, "Cancelled proactive work")
         }
 
+        /** 只取消排队中的一次性巡检任务（普通回复成功时调用），不影响周期任务。 */
+        fun cancelNow(context: Context) {
+            WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_NOW)
+        }
+
         private fun cancelLegacyAlarm(context: Context) {
             try {
                 val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager

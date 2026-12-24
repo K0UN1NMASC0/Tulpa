@@ -26,6 +26,11 @@ data class ProactiveState(
     val lastDeliveredMessageId: String = "",
     val dailyDay: String = "",
     val dailyDelivered: Int = 0,
+    // 主动消息本轮对应的源用户消息 id，用于与普通回复的「已处理标记」做幂等比对。
+    val sourceUserMessageId: String = "",
+    // 最近一次普通回复成功时标记的「已处理用户消息 id」及其时间。
+    val handledUserMessageId: String = "",
+    val handledUserMessageAt: Long = 0L,
 )
 
 data class ProactiveEvent(
