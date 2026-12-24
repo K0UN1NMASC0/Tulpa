@@ -177,7 +177,9 @@ class ProactiveMessageWorker(
         val settings = settingsStore.settingsFlow.first()
         val currentAssistant = settings.getCurrentAssistant()
         val store = ProactiveStateStore(ctx)
+        val debug = ProactiveDebugStore(ctx)
         val now = System.currentTimeMillis()
+        val triggerLabel = if (force) "manual_test" else "scheduled"
 
         val pending = store.loadPending()
         if (pending != null) {
@@ -201,6 +203,19 @@ class ProactiveMessageWorker(
             Log.w(TAG, "Config incomplete")
             val state = store.load()
             store.save(state.copy(lastRunAt = now, lastRunStatus = "config_incomplete", runningLeaseUntil = 0L))
+            debug.append(
+                ProactiveDebugEntry(
+                    timestamp = now,
+                    source = "worker",
+                    trigger = triggerLabel,
+                    mode = "",
+                    lastRole = "NONE",
+                    lastUserReplied = false,
+                    userMessageCount = 0,
+                    outcome = "config_incomplete",
+                    reason = "缺少 Base URL / API Key / 模型",
+                )
+            )
             return false
         }
 
@@ -228,6 +243,13 @@ class ProactiveMessageWorker(
             // 首次启用时允许按基础间隔生成第一条主动消息。
         }
         val lastUserMessageAt = timed.lastOrNull { it.role == MessageRole.USER }?.at ?: 0L
+        val lastRoleName = when (last?.role) {
+            MessageRole.USER -> "USER"
+            MessageRole.ASSISTANT -> "ASSISTANT"
+            else -> "NONE"
+        }
+        val lastUserReplied = last?.role == MessageRole.ASSISTANT
+        val userMessageCount = timed.count { it.role == MessageRole.USER }
         val gaps = buildList {
             for (i in 1 until timed.size) {
                 val prev = timed[i - 1]
@@ -287,12 +309,38 @@ class ProactiveMessageWorker(
                 "Not due: reason=${plan.reason} dueAt=${plan.dueAt} unanswered=${plan.unanswered} " +
                     "idleMinutes=${(now - event.lastActivityAt).coerceAtLeast(0L) / 60_000L}"
             )
+            debug.append(
+                ProactiveDebugEntry(
+                    timestamp = now,
+                    source = "worker",
+                    trigger = triggerLabel,
+                    mode = plan.mode?.name ?: "",
+                    lastRole = lastRoleName,
+                    lastUserReplied = lastUserReplied,
+                    userMessageCount = userMessageCount,
+                    outcome = "not_due",
+                    reason = plan.reason,
+                )
+            )
             return false
         }
         val slot = plan.slot ?: "slot:$now"
         if (!force && state.lastRunSlot == slot) {
             store.save(state.copy(lastRunAt = now, lastRunStatus = "slot_consumed", runningLeaseUntil = 0L))
             Log.d(TAG, "Slot already handled: $slot")
+            debug.append(
+                ProactiveDebugEntry(
+                    timestamp = now,
+                    source = "worker",
+                    trigger = triggerLabel,
+                    mode = plan.mode?.name ?: "",
+                    lastRole = lastRoleName,
+                    lastUserReplied = lastUserReplied,
+                    userMessageCount = userMessageCount,
+                    outcome = "slot_consumed",
+                    reason = "槽位已消费",
+                )
+            )
             return false
         }
 
@@ -318,21 +366,20 @@ class ProactiveMessageWorker(
             now = now,
             customPrompt = prefs.getString("proactive_custom_prompt", "") ?: "",
         )
-        val messages = JSONArray().apply {
-            put(JSONObject().put("role", "system").put("content", systemPrompt))
-            history.forEach { item ->
-                val role = when (item.role) {
-                    MessageRole.USER -> "user"
-                    MessageRole.ASSISTANT -> "assistant"
-                    else -> return@forEach
-                }
-                val text = item.message.parts.filterIsInstance<UIMessagePart.Text>()
-                    .joinToString("\n") { it.text }.trim()
-                if (text.isNotBlank()) {
-                    put(JSONObject().put("role", role).put("content", text))
-                }
+        val historyItems = history.map { item ->
+            val role = when (item.role) {
+                MessageRole.USER -> "user"
+                MessageRole.ASSISTANT -> "assistant"
+                else -> ""
             }
-            put(JSONObject().put("role", "user").put("content", "请决定是否发消息。没话说就回复 [PASS]。"))
+            val text = item.message.parts.filterIsInstance<UIMessagePart.Text>()
+                .joinToString("\n") { it.text }.trim()
+            ProactiveHistoryItem(role, text)
+        }
+        val messages = JSONArray().apply {
+            ProactiveMessageLogic.buildMessages(systemPrompt, historyItems).forEach { msg ->
+                put(JSONObject().put("role", msg.role).put("content", msg.content))
+            }
         }
         val maxTokens = prefs.getInt("proactive_max_tokens", 800).coerceAtLeast(16)
         val bodyJson = JSONObject()
@@ -352,15 +399,41 @@ class ProactiveMessageWorker(
                     runningLeaseUntil = 0L,
                 )
             )
+            debug.append(
+                ProactiveDebugEntry(
+                    timestamp = now,
+                    source = "worker",
+                    trigger = triggerLabel,
+                    mode = plan.mode?.name ?: "",
+                    lastRole = lastRoleName,
+                    lastUserReplied = lastUserReplied,
+                    userMessageCount = userMessageCount,
+                    outcome = "api_error",
+                    reason = "所有 URL 请求失败",
+                )
+            )
             return true
         }
         val replyText = extractReplyText(responseText)
-        if (replyText.isNullOrBlank() || replyText.contains("[PASS]", ignoreCase = true)) {
+        if (ProactiveMessageLogic.isPass(replyText)) {
             Log.d(TAG, "AI chose to skip")
             store.save(
                 runningState.copy(
                     lastRunStatus = "pass",
                     runningLeaseUntil = 0L,
+                )
+            )
+            debug.append(
+                ProactiveDebugEntry(
+                    timestamp = now,
+                    source = "worker",
+                    trigger = triggerLabel,
+                    mode = plan.mode?.name ?: "",
+                    lastRole = lastRoleName,
+                    lastUserReplied = lastUserReplied,
+                    userMessageCount = userMessageCount,
+                    outcome = "pass",
+                    reason = "模型选择跳过（PASS）",
                 )
             )
             return false
@@ -407,11 +480,33 @@ class ProactiveMessageWorker(
             slot = slot,
         )
         store.savePending(newPending)
-        when (reconcilePending(store, newPending, assistant, now)) {
+        val reconcileOutcome = reconcilePending(store, newPending, assistant, now)
+        when (reconcileOutcome) {
             PendingOutcome.WAIT -> Log.d(TAG, "Proactive message committed, waiting for next reconciliation")
             PendingOutcome.RECONCILED -> Log.d(TAG, "Proactive message delivered: ${replyText.take(50)}")
             PendingOutcome.DROPPED -> Log.w(TAG, "Proactive message could not be reconciled")
         }
+        debug.append(
+            ProactiveDebugEntry(
+                timestamp = now,
+                source = "worker",
+                trigger = triggerLabel,
+                mode = plan.mode?.name ?: "",
+                lastRole = lastRoleName,
+                lastUserReplied = lastUserReplied,
+                userMessageCount = userMessageCount,
+                outcome = when (reconcileOutcome) {
+                    PendingOutcome.RECONCILED -> "sent"
+                    PendingOutcome.WAIT -> "pending_wait"
+                    PendingOutcome.DROPPED -> "pending_dropped"
+                },
+                reason = when (reconcileOutcome) {
+                    PendingOutcome.RECONCILED -> "已写入对话并发通知"
+                    PendingOutcome.WAIT -> "等待下次对账"
+                    PendingOutcome.DROPPED -> "未能对账，已丢弃"
+                },
+            )
+        )
         return false
     }
 

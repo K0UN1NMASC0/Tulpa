@@ -107,6 +107,19 @@ class ProactiveMessageTriggerService : Service() {
 
         if (baseUrl.isBlank() || apiKey.isBlank() || modelId.isBlank()) {
             Log.w(TAG, "Config incomplete: baseUrl=$baseUrl, apiKey=${apiKey.take(5)}..., modelId=$modelId")
+            ProactiveDebugStore(this).append(
+                ProactiveDebugEntry(
+                    timestamp = System.currentTimeMillis(),
+                    source = "trigger_service",
+                    trigger = "legacy_service",
+                    mode = "",
+                    lastRole = "NONE",
+                    lastUserReplied = false,
+                    userMessageCount = 0,
+                    outcome = "config_incomplete",
+                    reason = "缺少 Base URL / API Key / 模型",
+                )
+            )
             return
         }
 
@@ -130,6 +143,15 @@ class ProactiveMessageTriggerService : Service() {
             ?.flatMap { it.messages }
             ?.takeLast(10)
             ?: emptyList()
+        val debug = ProactiveDebugStore(this)
+        val lastMsg = historyMessages.lastOrNull()
+        val lastRoleName = when (lastMsg?.role) {
+            MessageRole.USER -> "USER"
+            MessageRole.ASSISTANT -> "ASSISTANT"
+            else -> "NONE"
+        }
+        val lastUserReplied = lastMsg?.role == MessageRole.ASSISTANT
+        val userMessageCount = historyMessages.count { it.role == MessageRole.USER }
 
         // 构建 system prompt
         val systemPrompt = buildString {
@@ -150,21 +172,20 @@ class ProactiveMessageTriggerService : Service() {
         }
 
         // 构建请求
-        val messages = JSONArray().apply {
-            put(JSONObject().put("role", "system").put("content", systemPrompt))
-            historyMessages.forEach { msg ->
-                val role = when (msg.role) {
-                    MessageRole.USER -> "user"
-                    MessageRole.ASSISTANT -> "assistant"
-                    else -> return@forEach
-                }
-                val text = msg.parts.filterIsInstance<UIMessagePart.Text>()
-                    .joinToString("\n") { it.text }.trim()
-                if (text.isNotBlank()) {
-                    put(JSONObject().put("role", role).put("content", text))
-                }
+        val historyItems = historyMessages.map { msg ->
+            val role = when (msg.role) {
+                MessageRole.USER -> "user"
+                MessageRole.ASSISTANT -> "assistant"
+                else -> ""
             }
-            put(JSONObject().put("role", "user").put("content", "请决定是否发消息。没话说就回复 [PASS]。"))
+            val text = msg.parts.filterIsInstance<UIMessagePart.Text>()
+                .joinToString("\n") { it.text }.trim()
+            ProactiveHistoryItem(role, text)
+        }
+        val messages = JSONArray().apply {
+            ProactiveMessageLogic.buildMessages(systemPrompt, historyItems).forEach { m ->
+                put(JSONObject().put("role", m.role).put("content", m.content))
+            }
         }
 
         val body = JSONObject().put("model", modelId)
@@ -197,8 +218,21 @@ class ProactiveMessageTriggerService : Service() {
 
         Log.d(TAG, "AI reply: ${replyText.take(80)}")
 
-        if (replyText.isBlank() || replyText.contains("[PASS]", ignoreCase = true)) {
+        if (ProactiveMessageLogic.isPass(replyText)) {
             Log.d(TAG, "AI chose to skip")
+            debug.append(
+                ProactiveDebugEntry(
+                    timestamp = System.currentTimeMillis(),
+                    source = "trigger_service",
+                    trigger = "legacy_service",
+                    mode = "",
+                    lastRole = lastRoleName,
+                    lastUserReplied = lastUserReplied,
+                    userMessageCount = userMessageCount,
+                    outcome = "pass",
+                    reason = "模型选择跳过（PASS）",
+                )
+            )
             return
         }
 
@@ -250,5 +284,18 @@ class ProactiveMessageTriggerService : Service() {
         }
 
         Log.d(TAG, "Proactive message saved and notified")
+        debug.append(
+            ProactiveDebugEntry(
+                timestamp = System.currentTimeMillis(),
+                source = "trigger_service",
+                trigger = "legacy_service",
+                mode = "",
+                lastRole = lastRoleName,
+                lastUserReplied = lastUserReplied,
+                userMessageCount = userMessageCount,
+                outcome = "sent",
+                reason = "已写入对话并发通知",
+            )
+        )
     }
 }

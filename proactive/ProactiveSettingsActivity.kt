@@ -689,6 +689,8 @@ private fun ProactiveSettingsScreen() {
                 }
             }
 
+            ProactiveDebugCard(context)
+
             Spacer(modifier = Modifier.height(16.dp))
         }
     }
@@ -800,4 +802,140 @@ private fun ProactiveModelPickDialog(
             }
         }
     )
+}
+
+private fun debugReasonText(reason: String): String = when (reason) {
+    "idle_due" -> "接续话题，该发了"
+    "free_due" -> "自由话题，该发了"
+    "idle_recent" -> "接续话题，时间未到"
+    "free_recent" -> "自由话题，时间未到"
+    "backoff" -> "退避中（已连发未回复）"
+    "cooldown" -> "冷却中（距上次太近）"
+    "lease_active" -> "租约中（有任务在跑）"
+    "daily_budget" -> "已达今日上限"
+    "wait_for_reply" -> "等用户回复（连发已到上限）"
+    "waiting_assistant" -> "等助手回复（最后是用户消息）"
+    "slot_consumed" -> "槽位已消费"
+    "force" -> "手动触发"
+    else -> reason
+}
+
+@Composable
+private fun ProactiveDebugCard(context: Context) {
+    val debugStore = remember { ProactiveDebugStore(context) }
+    var entries by remember { mutableStateOf(debugStore.load()) }
+    val timeFmt = remember { SimpleDateFormat("MM/dd HH:mm:ss", Locale.getDefault()) }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = TulpaWhite),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "调试记录",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TulpaPinkDark
+                )
+                Row {
+                    TextButton(onClick = { entries = debugStore.load() }) {
+                        Text("刷新", fontSize = 12.sp, color = TulpaPinkButton)
+                    }
+                    TextButton(onClick = { debugStore.clear(); entries = emptyList() }) {
+                        Text("清除", fontSize = 12.sp, color = TulpaPinkButton)
+                    }
+                }
+            }
+            Text(
+                "显示触发来源、消息角色、最后用户消息是否已回复、最终发送/跳过原因。不含聊天正文。",
+                fontSize = 11.sp,
+                color = TulpaPinkDark.copy(alpha = 0.6f)
+            )
+            if (entries.isEmpty()) {
+                Text(
+                    "还没有记录。点「立即测试一次」或等定时巡检后就会出现。",
+                    fontSize = 12.sp,
+                    color = TulpaPinkDark.copy(alpha = 0.7f),
+                    modifier = Modifier.padding(vertical = 4.dp)
+                )
+            } else {
+                entries.take(30).forEach { entry ->
+                    ProactiveDebugEntryRow(entry, timeFmt)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProactiveDebugEntryRow(entry: ProactiveDebugEntry, timeFmt: SimpleDateFormat) {
+    val timeStr = try {
+        timeFmt.format(Date(entry.timestamp))
+    } catch (_: Exception) {
+        ""
+    }
+    val triggerLabel = when (entry.trigger) {
+        "manual_test" -> "手动测试"
+        "legacy_service" -> "旧服务"
+        else -> "定时巡检"
+    }
+    val modeLabel = when (entry.mode) {
+        "IDLE" -> "接续话题"
+        "FREE" -> "自由话题"
+        else -> ""
+    }
+    val lastRoleLabel = when (entry.lastRole) {
+        "USER" -> "用户"
+        "ASSISTANT" -> "助手"
+        else -> "无"
+    }
+    val outcomeLabel = when (entry.outcome) {
+        "sent" -> "✅ 已发送"
+        "pass" -> "⏭ 跳过(PASS)"
+        "not_due" -> "🕐 未到期"
+        "slot_consumed" -> "🕐 已处理"
+        "config_incomplete" -> "⚠️ 配置缺失"
+        "api_error" -> "❌ 接口错误"
+        "pending_wait" -> "⏳ 待对账"
+        "pending_dropped" -> "⚠️ 对账丢失"
+        else -> entry.outcome
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(TulpaPink, RoundedCornerShape(10.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(timeStr, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = TulpaPinkDark)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(triggerLabel, fontSize = 11.sp, color = TulpaPinkDark)
+            if (modeLabel.isNotEmpty()) {
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("· $modeLabel", fontSize = 11.sp, color = TulpaPinkDark.copy(alpha = 0.8f))
+            }
+        }
+        Text(
+            "最后消息角色=$lastRoleLabel · 用户已回复=${if (entry.lastUserReplied) "是" else "否"} · 用户消息数=${entry.userMessageCount}",
+            fontSize = 11.sp,
+            color = TulpaPinkDark.copy(alpha = 0.7f)
+        )
+        Text(
+            "$outcomeLabel · ${debugReasonText(entry.reason)}",
+            fontSize = 11.sp,
+            color = TulpaPinkDark
+        )
+    }
 }
