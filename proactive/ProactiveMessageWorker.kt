@@ -415,7 +415,7 @@ class ProactiveMessageWorker(
             return true
         }
         val replyText = extractReplyText(responseText)
-        if (ProactiveMessageLogic.isPass(replyText)) {
+        if (replyText == null || ProactiveMessageLogic.isPass(replyText)) {
             Log.d(TAG, "AI chose to skip")
             store.save(
                 runningState.copy(
