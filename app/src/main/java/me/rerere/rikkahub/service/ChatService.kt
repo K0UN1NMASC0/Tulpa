@@ -147,6 +147,16 @@ private val outputTransformers by lazy {
     )
 }
 
+/**
+ * 主动消息写入活跃会话的结果。
+ * 只有确认当前没有任何生成任务时才追加（Appended）；生成中返回 Busy，调用方直接放弃这条过期消息。
+ */
+sealed class ProactiveAppendResult {
+    data class Appended(val conversation: Conversation) : ProactiveAppendResult()
+    object Busy : ProactiveAppendResult()
+    object NoSession : ProactiveAppendResult()
+}
+
 class ChatService(
     private val context: Application,
     private val appScope: AppScope,
@@ -1186,18 +1196,26 @@ class ChatService(
     }
 
     /**
-     * 如果指定对话的 session 正在活跃（前台打开中），则向其内存态追加一条新 AI 消息。
-     * 用于主动消息/后台消息等场景：避免凭空创建 session，也避免 DB 与内存不同步导致的覆盖丢失。
-     * 如果 session 不存在，什么都不做（用户下次打开时会从 DB 加载到最新状态）。
+     * 仅当没有对话正在生成时，才把一条主动消息原子地追加到目标 session 的内存态。
+     *
+     * 必须在主线程调用（AppScope 与聊天状态更新都在主线程）：检查 isGenerating 与写
+     * session.state.value 之间不会被用户发送/重生成打断。生成期间聊天会按 messageNodes 的
+     * index 回写 chunk，这时若再往中间/末尾塞一个节点就会串位（旧主动消息顶到新回复上面），
+     * 所以生成中一律返回 Busy、由调用方丢弃这条消息。
+     *
+     * 没有活跃 session 时返回 NoSession，由调用方直接把消息落库（用户下次打开时会从 DB 加载）。
      */
-    fun syncNewMessageIfSessionActive(conversationId: Uuid, aiMessage: UIMessage) {
-        val session = sessions[conversationId] ?: return // 没有活跃 session，跳过
+    fun appendProactiveMessageIfIdle(conversationId: Uuid, aiMessage: UIMessage): ProactiveAppendResult {
+        if (hasActiveGeneration()) return ProactiveAppendResult.Busy
+        val session = sessions[conversationId] ?: return ProactiveAppendResult.NoSession
+        if (session.isGenerating) return ProactiveAppendResult.Busy
         val current = session.state.value
         val updatedConv = current.copy(
             messageNodes = current.messageNodes + aiMessage.toMessageNode(),
             updateAt = Instant.now()
         )
         session.state.value = updatedConv
+        return ProactiveAppendResult.Appended(updatedConv)
     }
 
     /**

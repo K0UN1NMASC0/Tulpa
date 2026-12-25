@@ -767,6 +767,8 @@ private fun debugReasonText(reason: String): String = when (reason) {
     "daily_budget" -> "已达今日上限"
     "wait_for_reply" -> "等用户回复（连发已到上限）"
     "waiting_assistant" -> "等助手回复（最后是用户消息）"
+    "generating_busy" -> "用户正在生成回复，跳过"
+    "conversation_changed" -> "会话有新变化，跳过"
     "slot_consumed" -> "槽位已消费"
     "force" -> "手动触发"
     else -> reason

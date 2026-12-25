@@ -33,9 +33,31 @@ object ProactiveMessageLogic {
      * 生成前的纯守卫，决定本次主动巡检是否应该跳过：
      * - lastMessageIsUser：会话最后一条是用户消息（尚未被回复）→ 跳过，等普通回复先完成。
      * - 最后一条是助手自己的回复（用户还没回）→ 放行，让助手按人格自然追问。
+     * - hasActiveGeneration：用户此刻正在请求/重生成回复 → 跳过，不能在用户等新回复时插嘴。
      */
-    fun shouldSkipBeforeGenerate(lastMessageIsUser: Boolean): ProactiveGuard {
+    fun shouldSkipBeforeGenerate(
+        lastMessageIsUser: Boolean,
+        hasActiveGeneration: Boolean = false,
+    ): ProactiveGuard {
+        if (hasActiveGeneration) return ProactiveGuard.Skip("generating_busy")
         if (lastMessageIsUser) return ProactiveGuard.Skip("waiting_assistant")
+        return ProactiveGuard.Proceed
+    }
+
+    /**
+     * 生成完成、落库前的最终守卫：
+     * - hasActiveGeneration：API 请求期间用户又发起了生成（发送/重生成/工具续写）→ 丢弃这条过期消息。
+     * - conversationChanged：API 请求期间会话有新消息（如用户新发言或普通回复已落库）→ 丢弃。
+     *
+     * 只有生成前和落库前都放行，主动消息才会被写入：绝不能把节点塞进正在按
+     * index 回写 chunk 的 messageNodes，否则会串位（旧消息顶到新消息上面 / 覆盖新回复）。
+     */
+    fun shouldSkipBeforeCommit(
+        hasActiveGeneration: Boolean,
+        conversationChanged: Boolean,
+    ): ProactiveGuard {
+        if (hasActiveGeneration) return ProactiveGuard.Skip("generating_busy")
+        if (conversationChanged) return ProactiveGuard.Skip("conversation_changed")
         return ProactiveGuard.Proceed
     }
 

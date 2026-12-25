@@ -1,7 +1,10 @@
 package me.rerere.rikkahub.data.service
 
+import me.rerere.rikkahub.data.ai.transformers.StickerListTransformer
+import me.rerere.rikkahub.data.model.QuickMessage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -122,5 +125,65 @@ class ProactiveMessageLogicTest {
         assertTrue(
             ProactiveMessageLogic.shouldSkipBeforeGenerate(false) is ProactiveMessageLogic.ProactiveGuard.Proceed
         )
+    }
+
+    @Test
+    fun shouldSkipBeforeGenerateSkipsWhileGenerating() {
+        // 用户正在生成回复（发送/重生成中）→ 无论最后一条是什么都跳过，不能插嘴。
+        val guard = ProactiveMessageLogic.shouldSkipBeforeGenerate(
+            lastMessageIsUser = false,
+            hasActiveGeneration = true,
+        )
+        assertTrue(guard is ProactiveMessageLogic.ProactiveGuard.Skip)
+        assertEquals("generating_busy", (guard as ProactiveMessageLogic.ProactiveGuard.Skip).reason)
+    }
+
+    @Test
+    fun shouldSkipBeforeCommitSkipsWhenGenerating() {
+        val guard = ProactiveMessageLogic.shouldSkipBeforeCommit(
+            hasActiveGeneration = true,
+            conversationChanged = false,
+        )
+        assertTrue(guard is ProactiveMessageLogic.ProactiveGuard.Skip)
+        assertEquals("generating_busy", (guard as ProactiveMessageLogic.ProactiveGuard.Skip).reason)
+    }
+
+    @Test
+    fun shouldSkipBeforeCommitSkipsWhenConversationChanged() {
+        val guard = ProactiveMessageLogic.shouldSkipBeforeCommit(
+            hasActiveGeneration = false,
+            conversationChanged = true,
+        )
+        assertTrue(guard is ProactiveMessageLogic.ProactiveGuard.Skip)
+        assertEquals("conversation_changed", (guard as ProactiveMessageLogic.ProactiveGuard.Skip).reason)
+    }
+
+    @Test
+    fun shouldSkipBeforeCommitAllowsWhenIdleAndUnchanged() {
+        assertTrue(
+            ProactiveMessageLogic.shouldSkipBeforeCommit(
+                hasActiveGeneration = false,
+                conversationChanged = false,
+            ) is ProactiveMessageLogic.ProactiveGuard.Proceed
+        )
+    }
+
+    @Test
+    fun stickerListInjectionUsesOnlyStickerQuickMessages() {
+        val stickers = listOf(
+            QuickMessage(title = "贴贴", content = "【表情包:贴贴】"),
+            QuickMessage(title = "摸头", content = "【表情包:摸头】"),
+            QuickMessage(title = "普通快捷语", content = "早安"),
+        )
+        val injection = StickerListTransformer.buildStickerListInjection(stickers)
+        assertFalse(injection.isNullOrBlank())
+        assertTrue(injection!!.contains("<sticker_list>"))
+        assertTrue(injection.contains("贴贴"))
+        assertTrue(injection.contains("摸头"))
+        assertTrue(injection.contains("表情包"))
+        assertFalse(injection.contains("普通快捷语"))
+        // 没有任何表情包时返回 null（worker 不会注入空标签）。
+        assertNull(StickerListTransformer.buildStickerListInjection(emptyList()))
+        assertNull(StickerListTransformer.buildStickerListInjection(listOf(QuickMessage(title = "早安", content = "早安"))))
     }
 }

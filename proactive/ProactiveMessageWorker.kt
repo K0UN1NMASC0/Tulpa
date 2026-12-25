@@ -6,7 +6,9 @@ import android.content.Intent
 import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
 import me.rerere.ai.core.MessageRole
@@ -14,6 +16,7 @@ import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.CHAT_COMPLETED_NOTIFICATION_CHANNEL_ID
 import me.rerere.rikkahub.RouteActivity
+import me.rerere.rikkahub.data.ai.transformers.StickerListTransformer
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import me.rerere.rikkahub.data.model.Assistant
@@ -21,6 +24,7 @@ import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.model.toMessageNode
 import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.service.ChatService
+import me.rerere.rikkahub.service.ProactiveAppendResult
 import me.rerere.rikkahub.utils.sendNotification
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -362,6 +366,7 @@ class ProactiveMessageWorker(
             conversationRepository.getRecentConversations(assistant.id, limit = 50)
                 .firstOrNull { it.id == c.id } ?: c
         } ?: conversationRepository.getRecentConversations(assistant.id, limit = 20).maxByOrNull { it.updateAt }
+        val freshSnapshotIds = freshConversation?.currentMessages.orEmpty().map { it.id.toString() }
         val freshTimed = freshConversation?.currentMessages.orEmpty()
             .mapNotNull { message ->
                 if (message.role != MessageRole.USER && message.role != MessageRole.ASSISTANT) return@mapNotNull null
@@ -378,6 +383,7 @@ class ProactiveMessageWorker(
 
         when (val guard = ProactiveMessageLogic.shouldSkipBeforeGenerate(
             lastMessageIsUser = freshLastIsUser,
+            hasActiveGeneration = chatService.hasActiveGeneration(),
         )) {
             is ProactiveMessageLogic.ProactiveGuard.Skip -> {
                 store.save(
@@ -411,7 +417,9 @@ class ProactiveMessageWorker(
         )
         val idleMinutes = ((now - freshLastActivityAt).coerceAtLeast(0L) / 60_000L).toInt()
         val history = freshTimed.takeLast(12)
-        val systemPrompt = buildSystemPrompt(assistant)
+        // 与正常聊天保持一致：把当前助手绑定的表情包白名单一起注入，避免主动消息凭空编造表情包。
+        val systemPrompt = buildSystemPrompt(assistant) +
+            (StickerListTransformer.buildStickerListInjection(settings, assistant) ?: "")
         val silenceContext = ProactiveMessageLogic.buildSilenceContext(now, idleMinutes)
         val historyItems = history.map { item ->
             val role = when (item.role) {
@@ -493,18 +501,65 @@ class ProactiveMessageWorker(
             parts = listOf(UIMessagePart.Text(replyText)),
         )
         val aiNode = aiMessage.toMessageNode()
+
+        // 生成期间用户可能已发起新的生成 / 普通回复已经落库：这条主动消息已过期，直接丢弃。
+        // 绝不能把节点塞进正在按 index 回写 chunk 的 messageNodes，否则会串位（旧消息顶到新消息上面）。
+        fun skipAfterGenerate(reason: String): Boolean {
+            store.save(runState.copy(lastRunStatus = reason, runningLeaseUntil = 0L))
+            Log.d(TAG, "Skip before commit: reason=$reason")
+            debug.append(
+                ProactiveDebugEntry(
+                    timestamp = now,
+                    source = "worker",
+                    trigger = triggerLabel,
+                    mode = plan.mode?.name ?: "",
+                    lastRole = freshLast?.role?.name ?: "NONE",
+                    lastUserReplied = freshLast?.role == MessageRole.ASSISTANT,
+                    userMessageCount = freshTimed.count { it.role == MessageRole.USER },
+                    outcome = "skipped",
+                    reason = reason,
+                )
+            )
+            return false
+        }
+
         val convId: Uuid
         if (conversation != null) {
             convId = conversation.id
             val latest = conversationRepository.getRecentConversations(assistant.id, limit = 50)
                 .firstOrNull { it.id == conversation.id } ?: conversation
-            val updatedConv = latest.copy(
-                messageNodes = latest.messageNodes + aiNode,
-                updateAt = Instant.now(),
-            )
-            conversationRepository.updateConversation(updatedConv)
-            chatService.syncNewMessageIfSessionActive(convId, aiMessage)
+            val conversationChanged = latest.currentMessages.map { it.id.toString() } != freshSnapshotIds
+            when (val guard = ProactiveMessageLogic.shouldSkipBeforeCommit(
+                hasActiveGeneration = chatService.hasActiveGeneration(),
+                conversationChanged = conversationChanged,
+            )) {
+                is ProactiveMessageLogic.ProactiveGuard.Skip -> return skipAfterGenerate(guard.reason)
+                else -> Unit
+            }
+            val appendResult = withContext(Dispatchers.Main.immediate) {
+                chatService.appendProactiveMessageIfIdle(convId, aiMessage)
+            }
+            when (appendResult) {
+                is ProactiveAppendResult.Appended -> {
+                    conversationRepository.updateConversation(appendResult.conversation)
+                }
+                ProactiveAppendResult.NoSession -> {
+                    val updatedConv = latest.copy(
+                        messageNodes = latest.messageNodes + aiNode,
+                        updateAt = Instant.now(),
+                    )
+                    conversationRepository.updateConversation(updatedConv)
+                }
+                ProactiveAppendResult.Busy -> return skipAfterGenerate("generating_busy")
+            }
         } else {
+            when (val guard = ProactiveMessageLogic.shouldSkipBeforeCommit(
+                hasActiveGeneration = chatService.hasActiveGeneration(),
+                conversationChanged = false,
+            )) {
+                is ProactiveMessageLogic.ProactiveGuard.Skip -> return skipAfterGenerate(guard.reason)
+                else -> Unit
+            }
             convId = Uuid.random()
             val newConv = Conversation(
                 id = convId,
