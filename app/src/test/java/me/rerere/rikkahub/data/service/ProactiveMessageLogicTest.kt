@@ -8,7 +8,7 @@ import org.junit.Test
 class ProactiveMessageLogicTest {
 
     @Test
-    fun buildMessagesNeverInjectsSyntheticUserTrigger() {
+    fun buildMessagesEndsWithTimeAnchorInNewUserTurn() {
         val silence = ProactiveMessageLogic.buildSilenceContext(now = 1_700_000_000_000L, idleMinutes = 42)
         val messages = ProactiveMessageLogic.buildMessages(
             systemPrompt = "人设",
@@ -18,11 +18,17 @@ class ProactiveMessageLogicTest {
             ),
             silenceContext = silence,
         )
-        // 最后一条是只陈述时间与沉默事实的 system 上下文，而不是伪造的 user 消息。
-        assertEquals("system", messages.last().role)
+        // 最后一条是一个新轮（user），让网关不会把末尾 system 并掉、只剩 assistant 续写。
+        assertEquals("user", messages.last().role)
         assertEquals(silence, messages.last().content)
-        // 全程不存在任何 role:user 的临时触发消息。
-        assertEquals(listOf("你好"), messages.filter { it.role == "user" }.map { it.content })
+        // 这一轮只含 <time_reminder> 系统标签：没有冒充用户的字句、指令或 PASS。
+        assertTrue(messages.last().content.startsWith("<time_reminder>"))
+        assertTrue(messages.last().content.endsWith("</time_reminder>"))
+        assertEquals(1, Regex("<time_reminder>").findAll(messages.last().content).count())
+        assertFalse(messages.last().content.contains("请决定"))
+        assertFalse(messages.last().content.contains("PASS"))
+        // 历史里的真实用户消息原样保留在前面，新加的只有末尾这一条系统标签轮。
+        assertEquals(listOf("你好", silence), messages.filter { it.role == "user" }.map { it.content })
     }
 
     @Test
@@ -43,7 +49,7 @@ class ProactiveMessageLogicTest {
                 ProactiveRequestMessage("system", "sys"),
                 ProactiveRequestMessage("user", "你好"),
                 ProactiveRequestMessage("assistant", "嗨"),
-                ProactiveRequestMessage("system", silence),
+                ProactiveRequestMessage("user", silence),
             ),
             messages,
         )
@@ -75,7 +81,11 @@ class ProactiveMessageLogicTest {
     @Test
     fun silenceContextOnlyStatesFactsWithoutInstructionsOrPass() {
         val silence = ProactiveMessageLogic.buildSilenceContext(now = 1_700_000_000_000L, idleMinutes = 42)
-        assertTrue(silence.contains("现在时间："))
+        // 复用 App 自己的隐藏时间锚点格式（TimeReminderTransformer）。
+        assertTrue(silence.startsWith("<time_reminder>系统注入·仅AI可见·历史时间锚点 | "))
+        assertTrue(silence.contains("24小时制 | 不显示在聊天气泡"))
+        // 时间按本机时区格式化，测试只校验格式，不锁定时区。
+        assertTrue(Regex("""\d{4}-\d{2}-\d{2} \d{2}:\d{2} \(星期[一二三四五六日]\)""").containsMatchIn(silence))
         assertTrue(silence.contains("42 分钟"))
         assertTrue(silence.contains("还没有回复"))
         // 不再有「主动消息提示词」、不再要求模型决定是否发送 / 输出 [PASS]。
@@ -85,6 +95,10 @@ class ProactiveMessageLogicTest {
         assertFalse(silence.contains("主动消息"))
         assertFalse(silence.contains("主动巡检"))
         assertFalse(silence.contains("新话题"))
+        // 标签里只有时间事实，不加任何说话要求。
+        assertFalse(silence.contains("请"))
+        assertFalse(silence.contains("你要"))
+        assertFalse(silence.contains("不要"))
     }
 
     @Test

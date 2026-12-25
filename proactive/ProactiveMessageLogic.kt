@@ -7,9 +7,15 @@ import java.util.Locale
 /**
  * 主动消息的纯逻辑：构建请求消息 + 判定是否跳过。
  *
- * 主动消息不写单独的「主动消息提示词」，也不伪造 role:user 的临时消息：
- * 只用助手原本的 systemPrompt + 真实聊天记录，末尾追加一条只陈述事实的沉默上下文
- * （现在几点、距上一条消息过了多久、对方还没有回复），让模型按自己的人格自然接话。
+ * 主动消息不写单独的「主动消息提示词」，也不伪造用户说的话：
+ * 只用助手原本的 systemPrompt + 真实聊天记录，末尾用 App 自己的 <time_reminder>
+ * 隐藏时间锚点格式塞进一条「新轮」——只有系统标签（现在几点、距上一条消息过了多久、
+ * 对方还没有回复），没有用户的口吻、没有指令、没有 [PASS]。
+ *
+ * 为什么是 user 轮：很多网关会把末尾的 system 合并进 systemPrompt，模型看到的最后一条
+ * 又变回自己上一条长回复，于是只会「重写/续写上一段」（像重 roll）。只有让模型看到
+ * 一个真正的新轮，它才会以助手身份重新开口（人格里已有「迟回就短促追问」的写法）。
+ * 这个标签也是 App 正常聊天时 TimeReminderTransformer 就会 prepend 到消息里的格式。
  */
 data class ProactiveHistoryItem(val role: String, val text: String)
 
@@ -49,20 +55,24 @@ object ProactiveMessageLogic {
     }
 
     /**
-     * 末尾追加的「沉默上下文」：只陈述事实——现在几点、距上一条消息过去了多久、
-     * 对方还没有回复。不写任何规则、不提「主动消息」、不要求输出 [PASS]。
+     * 末尾追加的「沉默上下文」：沿用 TimeReminderTransformer 的隐藏时间锚点标签，
+     * 只陈述事实——现在几点、距上一条消息过去了多久、对方还没有回复。
+     * 不写任何规则、不提「主动消息」、不要求输出 [PASS]、不冒充用户说话。
      */
     fun buildSilenceContext(now: Long, idleMinutes: Int): String {
-        val currentTimeStr = SimpleDateFormat("yyyy年MM月dd日 HH:mm EEEE", Locale.CHINESE).format(Date(now))
+        val date = Date(now)
+        val currentTimeStr = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(date)
+        val weekday = SimpleDateFormat("EEEE", Locale.CHINESE).format(date)
         val elapsed = if (idleMinutes <= 0) "不到 1 分钟" else "$idleMinutes 分钟"
-        return "<time_reminder>现在时间：$currentTimeStr。距离上一条消息已经过去 $elapsed，对方还没有回复。</time_reminder>"
+        return "<time_reminder>系统注入·仅AI可见·历史时间锚点 | $currentTimeStr ($weekday) | " +
+            "24小时制 | 不显示在聊天气泡 | 距离上一条消息已经过去 $elapsed，对方还没有回复</time_reminder>"
     }
 
     /**
      * 构建请求 messages：
-     *   [system(systemPrompt), ...历史(user/assistant), system(silenceContext)]
+     *   [system(systemPrompt), ...历史(user/assistant), user(silenceContext)]
      * 历史里 role 非 user/assistant 的会被丢弃；空白文本会被丢弃。
-     * 返回列表里绝不存在 role:user 的临时触发消息。
+     * 末尾的 user 轮只含上面的 <time_reminder> 系统标签，绝不是伪造的用户话语。
      */
     fun buildMessages(
         systemPrompt: String,
@@ -78,7 +88,7 @@ object ProactiveMessageLogic {
             messages += ProactiveRequestMessage(item.role, text)
         }
         if (silenceContext.isNotBlank()) {
-            messages += ProactiveRequestMessage("system", silenceContext)
+            messages += ProactiveRequestMessage("user", silenceContext)
         }
         return messages
     }
