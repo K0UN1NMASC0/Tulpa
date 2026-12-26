@@ -10,6 +10,7 @@ package me.rerere.rikkahub.utils
  *
  * 没有额外的译文字段时，也认得 KK 自己写的「原文一行 + 紧挨着的译文一行」：
  * 两行装进同一个气泡；隔了空行就不配，旁白和表情包各自保持独立。
+ * 几段日文后共用一整块「多行译文」时按行配对，行数对不上就整块留在同一个气泡。
  */
 object BubbleSplit {
 
@@ -164,9 +165,52 @@ object BubbleSplit {
         return han > 0 && kana * 4 < total
     }
 
+    /** 从一段日文的第一行开始，找出连续日文段落的最后一行（日文行之间可以隔空行）。 */
+    private fun japaneseRunEnd(units: List<LineUnit>, start: Int): Int {
+        var end = start
+        while (end + 1 < units.size) {
+            val next = units[end + 1]
+            if (next.protectedBlock || !looksLikeJapanese(next.text)) break
+            end++
+        }
+        return end
+    }
+
     /**
-     * KK 的内联译文格式：日文行后面紧跟一行中文译文（中间只换行、不空行），
-     * 空行之后才是中文旁白或下一段。只把「紧邻的日文行 + 中文行」合成一条带译文的 Segment。
+     * 模型偶尔会把好几段日文的译文合成一块「…」放在整段日文后面。紧邻日文段、
+     * 以「开头的连续中文「」块要算作同一份译文，不能只把第一行配给最后一句日文。
+     * 返回译文块结束下标；不是紧邻的带「」译文块返回 null（仍走逐行配对）。
+     */
+    private fun quotedTranslationEnd(units: List<LineUnit>, start: Int, maxLines: Int): Int? {
+        val first = units.getOrNull(start) ?: return null
+        if (first.blankBefore || first.protectedBlock || !looksLikeChinese(first.text)) return null
+        if (!first.text.startsWith("「")) return null
+
+        var end = -1
+        var consumed = 0
+        var cursor = start
+        while (cursor < units.size && consumed < maxLines) {
+            val head = units[cursor]
+            if (head.protectedBlock || !looksLikeChinese(head.text) || !head.text.startsWith("「")) break
+            var closing = cursor
+            while (closing < units.size) {
+                val line = units[closing]
+                if (line.protectedBlock || !looksLikeChinese(line.text)) return end.takeIf { it >= 0 }
+                if (line.text.contains("」")) break
+                closing++
+            }
+            if (closing >= units.size) break
+            end = closing
+            consumed += closing - cursor + 1
+            cursor = closing + 1
+        }
+        return end.takeIf { it >= 0 }
+    }
+
+    /**
+     * KK 的内联译文格式：日文行后面紧跟中文译文（中间只换行、不空行），
+     * 空行之后才是中文旁白或下一段。紧邻的「日文行 + 中文行」合成一条带译文的 Segment；
+     * 多段日文后接一整块「多行译文」时按行一一配对，行数对不上就把整组留在同一个气泡里。
      */
     private fun splitInlineTranslations(original: String): List<Segment> {
         if (original.isBlank()) return listOf(Segment(original = original))
@@ -176,6 +220,34 @@ object BubbleSplit {
         var index = 0
         while (index < units.size) {
             val current = units[index]
+            if (!current.protectedBlock && looksLikeJapanese(current.text)) {
+                val jpEnd = japaneseRunEnd(units, index)
+                val jpCount = jpEnd - index + 1
+                val translationEnd = quotedTranslationEnd(units, jpEnd + 1, jpCount)
+                if (translationEnd != null) {
+                    val translations = units.subList(jpEnd + 1, translationEnd + 1)
+                    if (translations.size == jpCount) {
+                        for (offset in 0 until jpCount) {
+                            result.add(
+                                Segment(
+                                    original = units[index + offset].text,
+                                    translation = translations[offset].text,
+                                )
+                            )
+                        }
+                    } else {
+                        // 行数对不上（比如两段日文共用一行译文）：整组放同一个气泡，不把译文拆散。
+                        result.add(
+                            Segment(
+                                original = units.subList(index, jpEnd + 1).joinToString("\n") { it.text },
+                                translation = translations.joinToString("\n") { it.text },
+                            )
+                        )
+                    }
+                    index = translationEnd + 1
+                    continue
+                }
+            }
             val next = units.getOrNull(index + 1)
             val paired = next != null &&
                 !current.protectedBlock &&

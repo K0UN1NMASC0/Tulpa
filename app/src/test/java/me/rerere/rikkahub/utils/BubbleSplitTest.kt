@@ -101,6 +101,80 @@ class BubbleSplitTest {
     }
 
     @Test
+    fun `multi paragraph japanese followed by a bracketed translation block pairs line by line`() {
+        val first = "せっかく主導権を譲ってあげたのに、結局こっちに全部丸投げする気満々じゃん。"
+        val second = "……いいよ、そんなに俺の上で平らになって甘えたいなら、起き上がる気力までまとめて俺が預かってあげる。"
+        val text = listOf(
+            first,
+            "",
+            second,
+            "「好不容易才把主动权让给你，结果你分明打定主意全甩回给我嘛。",
+            "……行啊，既然这么想赖在我身上撒娇，连爬起来的力气也一块儿交给我保管好了。」",
+        ).joinToString("\n")
+
+        val result = BubbleSplit.splitWithTranslation(text, null)
+
+        assertEquals(
+            listOf(
+                BubbleSplit.Segment(first, "「好不容易才把主动权让给你，结果你分明打定主意全甩回给我嘛。"),
+                BubbleSplit.Segment(second, "……行啊，既然这么想赖在我身上撒娇，连爬起来的力气也一块儿交给我保管好了。」"),
+            ),
+            result,
+        )
+    }
+
+    @Test
+    fun `single japanese line keeps a bracketed multi line translation together`() {
+        val result = BubbleSplit.splitWithTranslation("おはよう\n「早上好，\n今天也很晴朗。」", null)
+
+        assertEquals(
+            listOf(BubbleSplit.Segment("おはよう", "「早上好，\n今天也很晴朗。」")),
+            result,
+        )
+    }
+
+    @Test
+    fun `japanese paragraphs sharing one bracketed translation stay in one bubble`() {
+        val result = BubbleSplit.splitWithTranslation("おはよう\nげんき？\n「早上好，还好吗？」", null)
+
+        assertEquals(
+            listOf(BubbleSplit.Segment("おはよう\nげんき？", "「早上好，还好吗？」")),
+            result,
+        )
+    }
+
+    @Test
+    fun `separate bracketed translations pair with each japanese paragraph`() {
+        val result = BubbleSplit.splitWithTranslation(
+            "おはよう\nげんき？\n「早上好」\n「还好吗？」",
+            null,
+        )
+
+        assertEquals(
+            listOf(
+                BubbleSplit.Segment("おはよう", "「早上好」"),
+                BubbleSplit.Segment("げんき？", "「还好吗？」"),
+            ),
+            result,
+        )
+    }
+
+    @Test
+    fun `narration after a closed translation block stays its own segment`() {
+        val text = "おはよう\nげんき？\n「早上好，\n还好吗？」\n他晃了晃手里的杯子。"
+        val result = BubbleSplit.splitWithTranslation(text, null)
+
+        assertEquals(
+            listOf(
+                BubbleSplit.Segment("おはよう", "「早上好，"),
+                BubbleSplit.Segment("げんき？", "还好吗？」"),
+                BubbleSplit.Segment("他晃了晃手里的杯子。"),
+            ),
+            result,
+        )
+    }
+
+    @Test
     fun `protected markdown list is not treated as inline translation`() {
         val text = "- おはよう\n- 早上好"
         val result = BubbleSplit.splitWithTranslation(text, null)
