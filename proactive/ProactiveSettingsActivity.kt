@@ -426,6 +426,13 @@ private fun ProactiveSettingsScreen() {
                             )
                         )
 
+                        Text(
+                            "两次主动消息至少相隔这么久（最小 15 分钟）；冷却和随机波动都不会早于它。",
+                            fontSize = 11.sp,
+                            color = TulpaPinkDark,
+                            modifier = Modifier.padding(start = 4.dp, top = 2.dp)
+                        )
+
                         OutlinedTextField(
                             value = dailyLimit,
                             onValueChange = { dailyLimit = it },
@@ -459,7 +466,7 @@ private fun ProactiveSettingsScreen() {
                         )
 
                         Text(
-                            "\uD83D\uDCA1 \u5EFA\u8BAE 600+\uFF0C\u592A\u5C0F\u4F1A\u622A\u65AD\u3002\u4E0D\u8BBE\u4E0A\u9650\uFF0C\u968F\u4F60\u586B\u3002",
+                            "\uD83D\uDCA1 这个值同时决定主动消息能写多长：调大后会写得更长、更充分。建议 600+，不设上限，随你填。",
                             fontSize = 11.sp,
                             color = TulpaPinkDark,
                             modifier = Modifier.padding(start = 4.dp, top = 2.dp)
@@ -481,7 +488,7 @@ private fun ProactiveSettingsScreen() {
                                     return@Button
                                 }
 
-                                val tokens = maxTokens.trim().toIntOrNull() ?: 800
+                                val tokens = (maxTokens.trim().toIntOrNull() ?: 800).coerceAtLeast(16)
 
                                 prefs.edit()
                                     .putString("proactive_base_url", url)
@@ -526,9 +533,9 @@ private fun ProactiveSettingsScreen() {
                                     .putString("proactive_base_url", url)
                                     .putString("proactive_api_key", key)
                                     .putString("proactive_model_id", model)
-                                    .putInt("proactive_interval", interval.trim().toIntOrNull() ?: 180)
+                                    .putInt("proactive_interval", (interval.trim().toIntOrNull() ?: 180).coerceAtLeast(15))
                                     .putInt("proactive_daily_limit", dailyLimit.trim().toIntOrNull()?.coerceAtLeast(1) ?: 6)
-                                    .putInt("proactive_max_tokens", maxTokens.trim().toIntOrNull() ?: 800)
+                                    .putInt("proactive_max_tokens", (maxTokens.trim().toIntOrNull() ?: 800).coerceAtLeast(16))
                                     .apply()
 
                                 // 立刻触发一次（强制，不改变周期调度）

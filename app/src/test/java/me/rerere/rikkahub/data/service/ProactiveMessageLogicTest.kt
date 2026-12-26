@@ -186,4 +186,26 @@ class ProactiveMessageLogicTest {
         assertNull(StickerListTransformer.buildStickerListInjection(emptyList()))
         assertNull(StickerListTransformer.buildStickerListInjection(listOf(QuickMessage(title = "早安", content = "早安"))))
     }
+
+    @Test
+    fun lengthBudgetTellsModelTheConfiguredMaxTokensForThisTurn() {
+        val budget = ProactiveMessageLogic.buildLengthBudget(maxTokens = 3000)
+        assertTrue(budget.contains("3000 tokens"))
+        assertTrue(budget.contains("300–600"))
+        assertTrue(budget.contains("本轮"))
+        // 只是本轮篇幅额度，不是「是否发送/什么口吻」的主动消息提示词。
+        assertFalse(budget.contains("PASS"))
+        assertFalse(budget.contains("请决定"))
+        assertFalse(budget.contains("主动消息"))
+        // 额度跟随设置；极小/非法值不会写出负数或 0。
+        assertTrue(ProactiveMessageLogic.buildLengthBudget(600).contains("600 tokens"))
+        assertTrue(ProactiveMessageLogic.buildLengthBudget(-1).contains("1 tokens"))
+    }
+
+    @Test
+    fun lengthBudgetIsNotPartOfTheTimeAnchor() {
+        val silence = ProactiveMessageLogic.buildSilenceContext(now = 1_700_000_000_000L, idleMinutes = 42)
+        assertFalse(silence.contains("本轮篇幅"))
+        assertFalse(silence.contains("tokens"))
+    }
 }

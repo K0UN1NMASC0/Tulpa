@@ -91,6 +91,22 @@ object ProactiveMessageLogic {
     }
 
     /**
+     * 本轮篇幅额度：把设置页的 Max Tokens 作为回合级说明告诉模型。
+     *
+     * 「Max Tokens」只是 API 的截断上限，模型看不到这个数字时只会按人格里日常的
+     * 「300–600 字为主、最多 800 字」来写，调大设置也不会变长。
+     * 这里照 OfflineModePrompts 的做法（回合级覆盖篇幅，不改人格、不换会话），
+     * 在 systemPrompt 末尾追加一小段，说明本轮可用的 token 额度、日常的 300–600 字上限本轮不适用。
+     * 它不是「主动消息提示词」：不规定口吻、不说要不要发、不提 [PASS]。
+     */
+    fun buildLengthBudget(maxTokens: Int): String {
+        val tokens = maxTokens.coerceAtLeast(1)
+        return "【本轮篇幅】这一轮最多可以写到 $tokens tokens。日常「300–600 字为主、最多 800 字」的篇幅限制这一轮先放一放——" +
+            "有想展开的就写得更长、更完整、更充分，长短跟着当下的话头和心情走；" +
+            "没有新的内容时自然收住就好，不用为了凑长度重复或注水。这条只和篇幅有关，聊天里不必特意提起。"
+    }
+
+    /**
      * 构建请求 messages：
      *   [system(systemPrompt), ...历史(user/assistant), user(silenceContext)]
      * 历史里 role 非 user/assistant 的会被丢弃；空白文本会被丢弃。

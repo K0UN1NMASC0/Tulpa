@@ -275,8 +275,8 @@ class ProactiveMessageWorker(
             dayKey = dayKey(now),
         )
         val intervalMinutes = prefs.getInt("proactive_interval", 180).toLong().coerceAtLeast(15L)
-        val config = ProactiveConfig(
-            periodMinutes = intervalMinutes,
+        val config = ProactiveConfig.forInterval(
+            intervalMinutes = intervalMinutes,
             dailyLimit = prefs.getInt("proactive_daily_limit", 6).coerceAtLeast(1),
         )
 
@@ -417,8 +417,9 @@ class ProactiveMessageWorker(
         )
         val idleMinutes = ((now - freshLastActivityAt).coerceAtLeast(0L) / 60_000L).toInt()
         val history = freshTimed.takeLast(12)
+        val maxTokens = prefs.getInt("proactive_max_tokens", 800).coerceAtLeast(16)
         // 与正常聊天保持一致：把当前助手绑定的表情包白名单一起注入，避免主动消息凭空编造表情包。
-        val systemPrompt = buildSystemPrompt(assistant) +
+        val systemPrompt = buildSystemPrompt(assistant, maxTokens) +
             (StickerListTransformer.buildStickerListInjection(settings, assistant) ?: "")
         val silenceContext = ProactiveMessageLogic.buildSilenceContext(now, idleMinutes)
         val historyItems = history.map { item ->
@@ -436,7 +437,6 @@ class ProactiveMessageWorker(
                 put(JSONObject().put("role", msg.role).put("content", msg.content))
             }
         }
-        val maxTokens = prefs.getInt("proactive_max_tokens", 800).coerceAtLeast(16)
         val bodyJson = JSONObject()
             .put("model", modelId)
             .put("messages", messages)
@@ -679,8 +679,9 @@ class ProactiveMessageWorker(
     /**
      * 主动消息只用助手原本的 systemPrompt（人格/规则原样不动）和可选的情书数据，
      * 不再拼接「## 主动消息」这类单独的提示词；时间与沉默事实由 buildSilenceContext 提供。
+     * maxTokens 来自设置页的 Max Tokens：作为本轮篇幅额度告诉模型（见 buildLengthBudget）。
      */
-    private fun buildSystemPrompt(assistant: Assistant): String {
+    private fun buildSystemPrompt(assistant: Assistant, maxTokens: Int): String {
         return buildString {
             if (assistant.systemPrompt.isNotBlank()) {
                 appendLine(assistant.systemPrompt)
@@ -690,6 +691,7 @@ class ProactiveMessageWorker(
                 appendLine("<today_love_letter>今日の情書：$letter</today_love_letter>")
                 appendLine()
             }
+            appendLine(ProactiveMessageLogic.buildLengthBudget(maxTokens))
         }.trimEnd()
     }
 

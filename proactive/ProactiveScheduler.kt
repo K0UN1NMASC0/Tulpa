@@ -12,7 +12,29 @@ data class ProactiveConfig(
     val periodMinutes: Long = 180L,
     val maxUnanswered: Int = 3,
     val dailyLimit: Int = 6,
-)
+) {
+    companion object {
+        /**
+         * 用设置页的「基础间隔（分钟）」构造调度配置。
+         *
+         * 基础间隔同时是：
+         * - 最短间隔：冷却、IDLE 和 FREE 的硬下限，任何路径都不会早于它触发；
+         * - 周期：没有历史回复间隔可参考时，按它做 0.85–1.15 倍的随机波动。
+         *
+         * 之前 Worker 只把基础间隔传给 periodMinutes，minGap/maxGap 仍是默认的 12/80，
+         * 设置了 120 分钟仍会在 12–80 分钟内被 IDLE 路径触发。这里一起带上。
+         */
+        fun forInterval(intervalMinutes: Long, dailyLimit: Int = 6): ProactiveConfig {
+            val interval = intervalMinutes.coerceAtLeast(15L)
+            return ProactiveConfig(
+                minGapMinutes = interval,
+                maxGapMinutes = maxOf(80L, interval),
+                periodMinutes = interval,
+                dailyLimit = dailyLimit.coerceAtLeast(1),
+            )
+        }
+    }
+}
 
 data class ProactiveState(
     val lastWakeAt: Long = 0L,

@@ -211,4 +211,94 @@ class ProactiveSchedulerTest {
         assertTrue(a >= 0.0)
         assertTrue(a < 1.0)
     }
+
+    @Test
+    fun `configured interval is used as minimum gap in idle mode`() {
+        val config = ProactiveConfig.forInterval(intervalMinutes = 120L, dailyLimit = 6)
+        assertEquals(120L, config.minGapMinutes)
+        assertEquals(120L, config.maxGapMinutes)
+        assertEquals(120L, config.periodMinutes)
+
+        val activityAt = 1_000_000L
+        val early = activityAt + 30 * minute
+        val earlyPlan = ProactiveScheduler.plan(
+            now = early,
+            state = ProactiveState(),
+            event = event(now = early, lastActivityAt = activityAt),
+            config = config,
+            seed = "assistant",
+        )
+        // 以前 minGap/maxGap 仍是 12/80，这里 30 分钟就会 due；现在必须等到 120 分钟。
+        assertEquals(ProactiveMode.IDLE, earlyPlan.mode)
+        assertFalse(earlyPlan.due)
+        assertEquals(activityAt + 120 * minute, earlyPlan.dueAt ?: -1L)
+
+        val dueAt = earlyPlan.dueAt!!
+        val duePlan = ProactiveScheduler.plan(
+            now = dueAt,
+            state = ProactiveState(),
+            event = event(now = dueAt, lastActivityAt = activityAt),
+            config = config,
+            seed = "assistant",
+        )
+        assertTrue(duePlan.due)
+        assertEquals(ProactiveMode.IDLE, duePlan.mode)
+    }
+
+    @Test
+    fun `configured interval is the free mode lower bound and cooldown`() {
+        val config = ProactiveConfig.forInterval(120L)
+        val activityAt = 1_000_000L
+        val freeNow = activityAt + 250 * minute
+        val freePlan = ProactiveScheduler.plan(
+            now = freeNow,
+            state = ProactiveState(),
+            event = event(now = freeNow, lastActivityAt = activityAt, gaps = emptyList(), revision = "r2"),
+            config = config,
+            seed = "assistant",
+        )
+        assertEquals(ProactiveMode.FREE, freePlan.mode)
+        assertTrue(freePlan.due)
+        val freeDelay = (freePlan.dueAt ?: -1L) - activityAt
+        assertTrue(freeDelay >= 120 * minute)
+        assertTrue(freeDelay <= 138 * minute)
+
+        val wakeAt = 5_000_000L
+        val cooling = ProactiveScheduler.plan(
+            now = wakeAt + 30 * minute,
+            state = ProactiveState(lastWakeAt = wakeAt),
+            event = event(now = wakeAt + 30 * minute, lastActivityAt = wakeAt, gaps = emptyList()),
+            config = config,
+            seed = "assistant",
+        )
+        assertFalse(cooling.due)
+        assertEquals("cooldown", cooling.reason)
+        assertEquals(wakeAt + 120 * minute, cooling.dueAt ?: -1L)
+    }
+
+    @Test
+    fun `unanswered backoff doubles the configured interval`() {
+        val config = ProactiveConfig.forInterval(120L)
+        val contactAt = 1_000_000L
+        val now = contactAt + 200 * minute
+        val plan = ProactiveScheduler.plan(
+            now = now,
+            state = ProactiveState(lastContactAt = contactAt, unanswered = 1),
+            event = event(now = now, lastActivityAt = contactAt),
+            config = config,
+            seed = "assistant",
+        )
+        assertFalse(plan.due)
+        assertEquals("backoff", plan.reason)
+        assertEquals(contactAt + 240 * minute, plan.dueAt ?: -1L)
+    }
+
+    @Test
+    fun `forInterval clamps tiny intervals to fifteen minutes`() {
+        val config = ProactiveConfig.forInterval(1L, dailyLimit = 0)
+        assertEquals(15L, config.minGapMinutes)
+        assertEquals(15L, config.periodMinutes)
+        assertEquals(80L, config.maxGapMinutes)
+        assertEquals(1, config.dailyLimit)
+    }
 }
