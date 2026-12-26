@@ -43,6 +43,10 @@ data class Assistant(
     val background: String? = null, // 聊天页背景图地址(本地文件 URI 或网络 URL), 为 null 时无背景
     val backgroundOpacity: Float = 1.0f, // 背景图不透明度(0~1)
     val useGradientBackground: Boolean = false, // 开启后聊天页使用动态渐变背景
+    val offlineBackground: String? = null, // 线下窗口（大长文）背景图，独立于聊天背景
+    val offlineBackgroundOpacity: Float = 1.0f, // 线下窗口背景不透明度(0~1)
+    val offlineBubbleSplitEnabled: Boolean = false, // 线下窗口是否按换行分条
+    val offlineWeather: String = "snow", // 线下见面页面的天气氛围: snow / rain
     val modeInjectionIds: Set<Uuid> = emptySet(),      // 关联的模式注入 ID
     val lorebookIds: Set<Uuid> = emptySet(),            // 关联的 Lorebook ID
     val enabledSkills: Set<String> = emptySet(),        // 启用的 skill 名称列表

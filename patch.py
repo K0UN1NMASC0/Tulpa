@@ -126,11 +126,6 @@ receiver_tag = '''<receiver
             </intent-filter>
         </receiver>'''
 
-service_tag = '''        <service
-            android:name=".data.service.ProactiveMessageTriggerService"
-            android:exported="false"
-            android:foregroundServiceType="shortService" />'''
-
 
 # Add proactive message permissions
 perm_tags = """    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
@@ -145,9 +140,6 @@ if "SCHEDULE_EXACT_ALARM" not in manifest:
 changed = False
 if "ProactiveMessageReceiver" not in manifest:
     manifest = manifest.replace("</application>", receiver_tag + "\n    </application>")
-    changed = True
-if "ProactiveMessageTriggerService" not in manifest:
-    manifest = manifest.replace("</application>", service_tag + "\n    </application>")
     changed = True
 
 if changed:
@@ -414,3 +406,35 @@ cb_src = cb_src.replace(
 with open(CODE_BLOCK_FILE, "w") as f:
     f.write(cb_src)
 print("[12] Code block readability fix: OK")
+
+# === 13. 普通回复成功后：标记最后一条用户消息为已处理 + 取消排队中的主动巡检 ===
+CHAT_SERVICE_FILE = "app/src/main/java/me/rerere/rikkahub/service/ChatService.kt"
+with open(CHAT_SERVICE_FILE, "r") as f:
+    cs = f.read()
+
+if "ProactiveMessageReceiver.cancelNow" not in cs:
+    imp_receiver = "import me.rerere.rikkahub.data.service.ProactiveMessageReceiver"
+    imp_store = "import me.rerere.rikkahub.data.service.ProactiveStateStore"
+    if imp_receiver not in cs:
+        anchor = "import me.rerere.rikkahub.data.repository.ConversationRepository"
+        if anchor in cs:
+            cs = cs.replace(anchor, imp_receiver + "\n" + imp_store + "\n" + anchor, 1)
+        else:
+            last_import = cs.rfind("\nimport ")
+            next_nl = cs.find("\n", last_import + 1)
+            cs = cs[:next_nl + 1] + imp_receiver + "\n" + imp_store + "\n" + cs[next_nl + 1:]
+    hook_marker = "saveConversation(conversationId, finalConversation)"
+    hook_block = hook_marker + "\n" + """            // [proactive] 普通回复已落地：标记最后一条用户消息为已处理，并取消排队中的主动巡检。
+            runCatching {
+                finalConversation.currentMessages.lastOrNull { it.role == MessageRole.USER }
+                    ?.id?.toString()
+                    ?.let { ProactiveStateStore(context).markUserMessageHandled(it, System.currentTimeMillis()) }
+            }
+            ProactiveMessageReceiver.cancelNow(context)"""
+    if hook_marker in cs:
+        cs = cs.replace(hook_marker, hook_block, 1)
+    with open(CHAT_SERVICE_FILE, "w") as f:
+        f.write(cs)
+    print("[13] ChatService: hooked markUserMessageHandled + cancelNow on reply success")
+else:
+    print("[13] ChatService: hook already present")

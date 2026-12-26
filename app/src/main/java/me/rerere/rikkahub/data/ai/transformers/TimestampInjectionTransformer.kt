@@ -1,40 +1,30 @@
 package me.rerere.rikkahub.data.ai.transformers
 
-import me.rerere.ai.core.MessageRole
 import me.rerere.ai.ui.UIMessage
-import me.rerere.ai.ui.UIMessagePart
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
 /**
- * 当前時刻を system prompt に注入する。
- * ユーザーメッセージには一切触れない。
- * AI は system 経由で時刻を認知するため、対話内に [t:xx:xx] は表示されない。
+ * 当前时间注入 Transformer。
+ *
+ * 追加到最新一条 USER 消息末尾而不是 system prompt，避免每分钟变化的
+ * 时间文本破坏 system/tools/历史构成的前缀缓存。
  */
 object TimestampInjectionTransformer : InputMessageTransformer {
-
-    private val formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm (EEEE)")
-
     override suspend fun transform(
         ctx: TransformerContext,
         messages: List<UIMessage>,
     ): List<UIMessage> {
-        val now = LocalDateTime.now().format(formatter)
-        val timeContext = "\n\n[Current Time: $now]"
-
-        return messages.map { msg ->
-            if (msg.role == MessageRole.SYSTEM) {
-                val currentText = msg.parts
-                    .filterIsInstance<UIMessagePart.Text>()
-                    .joinToString("\n") { it.text }
-                msg.copy(
-                    parts = listOf(
-                        UIMessagePart.Text(currentText + timeContext)
-                    )
-                )
-            } else {
-                msg
-            }
-        }
+        return appendCurrentTimeContext(messages)
     }
+}
+
+private val TIMESTAMP_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm (EEEE)")
+
+internal fun appendCurrentTimeContext(
+    messages: List<UIMessage>,
+    now: LocalDateTime = LocalDateTime.now(),
+): List<UIMessage> {
+    val timeContext = "\n\n[Current Time: ${now.format(TIMESTAMP_FORMATTER)}]"
+    return messages.appendDynamicContext(timeContext)
 }

@@ -1,15 +1,25 @@
 package me.rerere.rikkahub.ui.pages.chat
 
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.rotate
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.net.toUri
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -54,6 +65,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
+import me.rerere.hugeicons.stroke.AiBrain01
+import me.rerere.hugeicons.stroke.ArrowRight01
 import me.rerere.hugeicons.stroke.ChartColumn
 import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.hugeicons.stroke.Folder01
@@ -70,6 +83,15 @@ import me.rerere.hugeicons.stroke.Sparkles
 import me.rerere.hugeicons.stroke.TransactionHistory
 import me.rerere.hugeicons.stroke.Voice
 import me.rerere.rikkahub.R
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import me.rerere.rikkahub.data.datastore.getCurrentAssistant
+import me.rerere.rikkahub.data.files.FilesManager
+import me.rerere.rikkahub.data.model.Avatar
+import androidx.compose.foundation.layout.height
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.datastore.GlassStyle
 import me.rerere.rikkahub.data.datastore.Settings
@@ -78,12 +100,17 @@ import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.model.Folder
 import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.ui.components.ai.AssistantPicker
+import me.rerere.rikkahub.ui.components.ai.useCropLauncher
 import me.rerere.rikkahub.ui.components.ui.BackupReminderCard
 import me.rerere.rikkahub.ui.components.ui.Greeting
 import me.rerere.rikkahub.ui.components.ui.Tooltip
 import me.rerere.rikkahub.ui.components.ui.UIAvatar
 import me.rerere.rikkahub.ui.components.ui.UpdateCard
 import androidx.compose.ui.draw.clip
+import kotlin.time.Clock
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.context.Navigator
 import com.dokar.sonner.ToastType
@@ -94,8 +121,11 @@ import me.rerere.rikkahub.ui.hooks.useEditState
 import me.rerere.rikkahub.ui.modifier.onClick
 import me.rerere.rikkahub.utils.navigateToChatPage
 import me.rerere.rikkahub.utils.toDp
+import me.rerere.rikkahub.utils.ImageUtils
+import me.rerere.common.android.appTempFolder
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
+import java.io.File
 import kotlin.uuid.Uuid
 
 @Composable
@@ -110,6 +140,58 @@ fun ChatDrawerContent(
     val toaster = LocalToaster.current
     val isPlayStore = rememberIsPlayStoreVersion()
     val repo = koinInject<ConversationRepository>()
+    val filesManager: FilesManager = koinInject()
+
+    var preCropTempFile by remember { mutableStateOf<File?>(null) }
+    val (_, launchProfileImageCrop) = useCropLauncher(
+        onCroppedImageReady = { croppedUri ->
+            val savedUri = filesManager.createChatFilesByContents(listOf(croppedUri)).firstOrNull()
+            if (savedUri != null) {
+                vm.updateSettings(
+                    settings.copy(
+                        displaySetting = settings.displaySetting.copy(
+                            drawerProfileImage = savedUri.toString()
+                        )
+                    )
+                )
+            } else {
+                toaster.show("背景图片保存失败", type = ToastType.Warning)
+            }
+        },
+        onCleanup = {
+            preCropTempFile?.delete()
+            preCropTempFile = null
+        },
+        aspectRatio = PROFILE_CARD_ASPECT to 1f,
+        freeStyleCropEnabled = false,
+    )
+
+    val profileImagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val tempFile = File(
+            context.appTempFolder,
+            "profile_bg_pick_${System.currentTimeMillis()}.jpg"
+        )
+        runCatching {
+            val converted = ImageUtils.isHeifImage(context, uri) &&
+                ImageUtils.convertHeifToJpeg(context, uri, tempFile)
+            if (!converted) {
+                val input = context.contentResolver.openInputStream(uri)
+                    ?: error("无法读取所选图片")
+                input.use { stream ->
+                    tempFile.outputStream().use { output -> stream.copyTo(output) }
+                }
+            }
+            preCropTempFile?.delete()
+            preCropTempFile = tempFile
+            launchProfileImageCrop(tempFile.toUri())
+        }.onFailure {
+            tempFile.delete()
+            launchProfileImageCrop(uri)
+        }
+    }
 
     val activity = context as ComponentActivity
     val drawerVm: ChatDrawerVM = koinViewModel(viewModelStoreOwner = activity)
@@ -180,62 +262,36 @@ fun ChatDrawerContent(
                 onClick = { navController.navigate(Screen.Backup) },
             )
 
-            // 用户头像和昵称自定义区域
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                UIAvatar(
-                    name = settings.displaySetting.userNickname.ifBlank { stringResource(R.string.user_default_name) },
-                    value = settings.displaySetting.userAvatar,
-                    onUpdate = { newAvatar ->
-                        vm.updateSettings(
-                            settings.copy(
-                                displaySetting = settings.displaySetting.copy(
-                                    userAvatar = newAvatar
-                                )
+            // 头像卡片：盘子垫在下面，助手和用户两个头像并排坐在盘子上
+            DrawerProfileCard(
+                assistantName = settings.getCurrentAssistant().name.ifBlank { "Koun" },
+                assistantAvatar = settings.getCurrentAssistant().avatar,
+                userName = settings.displaySetting.userNickname.ifBlank { stringResource(R.string.user_default_name) },
+                userAvatar = settings.displaySetting.userAvatar,
+                onUpdateUserAvatar = { newAvatar ->
+                    vm.updateSettings(
+                        settings.copy(
+                            displaySetting = settings.displaySetting.copy(
+                                userAvatar = newAvatar
                             )
                         )
-                    },
-                    modifier = Modifier.size(50.dp),
-                )
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            text = settings.displaySetting.userNickname.ifBlank { stringResource(R.string.user_default_name) },
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.clickable {
-                                nicknameEditState.open(settings.displaySetting.userNickname)
-                            }
-                        )
-
-                        Icon(
-                            imageVector = HugeIcons.PencilEdit01,
-                            contentDescription = "Edit",
-                            modifier = Modifier
-                                .onClick {
-                                    nicknameEditState.open(settings.displaySetting.userNickname)
-                                }
-                                .size(LocalTextStyle.current.fontSize.toDp())
-                        )
-                    }
-                    Greeting(
-                        style = MaterialTheme.typography.labelMedium,
                     )
-                }
-            }
+                },
+                onEditNickname = { nicknameEditState.open(settings.displaySetting.userNickname) },
+                // 编辑助手改到助手头像上（洛卡 2026-12-12：删掉下面那个旧快捷入口）
+                onEditAssistant = {
+                    navController.navigate(
+                        Screen.AssistantDetail(id = settings.getCurrentAssistant().id.toString())
+                    )
+                },
+                anniversaryDate = settings.anniversaryDate,
+                onAnniversarySet = { date -> vm.updateSettings(settings.copy(anniversaryDate = date)) },
+                profileImage = settings.displaySetting.drawerProfileImage,
+                onPickProfileImage = {
+                    profileImagePicker.launch(arrayOf("image/*"))
+                },
+                showUserAvatarEditBadge = false,
+            )
 
             DrawerActions(navController = navController)
 
@@ -263,14 +319,13 @@ fun ChatDrawerContent(
                 onRegenerateTitle = {
                     vm.generateTitle(it, true)
                 },
-                onDelete = {
-                    vm.deleteConversation(it)
-                    // Refresh the conversation list to immediately remove the deleted item
-                    // This fixes the issue where deleted conversations sometimes remain visible
-                    // until manually clicked (issue #747)
-                    conversations.refresh()
-                    if (it.id == current.id) {
-                        navigateToChatPage(navController)
+                onDelete = { target ->
+                    vm.deleteConversation(target) {
+                        // 等删除真正落库后再刷新，避免先刷到旧列表；此时再跳新聊天，旧 ChatVM 被清理也不影响删除
+                        conversations.refresh()
+                        if (target.id == current.id) {
+                            navigateToChatPage(navController)
+                        }
                     }
                 },
                 onPin = {
@@ -286,36 +341,12 @@ fun ChatDrawerContent(
                 }
             )
 
-            // 助手选择器
-            AssistantPicker(
-                settings = settings,
-                onUpdateSettings = {
-                    vm.updateSettings(it)
-                    scope.launch {
-                        val id = if (context.readBooleanPreference("create_new_conversation_on_start", true)) {
-                            Uuid.random()
-                        } else {
-                            repo.getConversationsOfAssistant(it.assistantId)
-                                .first()
-                                .firstOrNull()
-                                ?.id ?: Uuid.random()
-                        }
-                        navigateToChatPage(navigator = navController, chatId = id)
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                onClickSetting = {
-                    val currentAssistantId = settings.assistantId
-                    navController.navigate(Screen.AssistantDetail(id = currentAssistantId.toString()))
-                }
-            )
-
             Row(
-                horizontalArrangement = Arrangement.SpaceAround,
+                horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp)
+                    .padding(horizontal = 4.dp)
             ) {
                 Box {
                     DrawerAction(
@@ -376,8 +407,6 @@ fun ChatDrawerContent(
                     },
                 )
 
-                Spacer(Modifier.weight(1f))
-
                 DrawerAction(
                     icon = {
                         Icon(HugeIcons.Voice, "Koun语音")
@@ -389,8 +418,6 @@ fun ChatDrawerContent(
                         navController.navigate(Screen.VoiceArchive)
                     },
                 )
-
-                Spacer(Modifier.width(8.dp))
 
                 DrawerAction(
                     icon = {
@@ -679,20 +706,19 @@ fun ChatDrawerContent(
 
 @Composable
 private fun DrawerActions(navController: Navigator) {
-    Column {
-        // 搜索入口
-        Surface(
-            onClick = { navController.navigate(Screen.MessageSearch) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp),
-            shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-        ) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                    .clickable { navController.navigate(Screen.MessageSearch) }
+                    .padding(start = 8.dp, end = 44.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -708,35 +734,28 @@ private fun DrawerActions(navController: Navigator) {
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             }
-        }
 
-        // 历史记录入口
-        Surface(
-            onClick = { navController.navigate(Screen.History) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp),
-            shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-        ) {
-            Row(
+            // 历史记录入口收进搜索栏右侧，省出原来的一整行
+            Surface(
+                onClick = { navController.navigate(Screen.History) },
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 4.dp)
+                    .size(32.dp),
+                shape = CircleShape,
+                color = Color.Transparent,
             ) {
-                Icon(
-                    imageVector = HugeIcons.TransactionHistory,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = stringResource(R.string.chat_page_history),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+                Box(
+                    modifier = Modifier.size(32.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = HugeIcons.TransactionHistory,
+                        contentDescription = stringResource(R.string.chat_page_history),
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
             }
         }
     }
@@ -929,6 +948,250 @@ private fun AssistantItem(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
+        }
+    }
+}
+
+/** 相遇纪念日：显示「相遇第 N 天」，点击可设置/修改 */
+@Composable
+private fun AnniversaryRow(
+    anniversaryDate: String,
+    onSet: (String) -> Unit,
+) {
+    var showDialog by remember { mutableStateOf(false) }
+    val days = remember(anniversaryDate) {
+        runCatching {
+            val start = LocalDate.parse(anniversaryDate)
+            val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+            today.toEpochDays() - start.toEpochDays() + 1
+        }.getOrNull()
+    }
+    Row(
+        modifier = Modifier
+            .clip(MaterialTheme.shapes.medium)
+            .clickable { showDialog = true }
+            .padding(horizontal = 6.dp, vertical = 1.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_heart),
+            contentDescription = null,
+            modifier = Modifier.size(14.dp),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+            text = if (days != null && days > 0) "与你相遇第 $days 天" else "点此设置相遇纪念日",
+            style = MaterialTheme.typography.labelMedium,
+            lineHeight = 16.sp,
+            color = PlateTextWeak,
+        )
+    }
+    if (showDialog) {
+        var input by remember { mutableStateOf(anniversaryDate) }
+        AlertDialog(
+            onDismissRequest = { showDialog = false },
+            title = { Text("相遇纪念日") },
+            text = {
+                Column {
+                    Text("填你们相遇的日期，格式 2026-12-12")
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = { input = it },
+                        singleLine = true,
+                        placeholder = { Text("YYYY-MM-DD") },
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val trimmed = input.trim()
+                        if (runCatching { LocalDate.parse(trimmed) }.isSuccess) {
+                            onSet(trimmed)
+                            showDialog = false
+                        }
+                    }
+                ) { Text("保存") }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            onSet("")
+                            showDialog = false
+                        }
+                    ) { Text("清除") }
+                    TextButton(onClick = { showDialog = false }) { Text("取消") }
+                }
+            },
+        )
+    }
+}
+@Composable
+/** 长期记忆：压缩生成的日记摘要，只交给模型，聊天页不显示气泡；点开可看 / 可改 / 可清空 */
+private fun MemoryRow(
+    summary: String,
+    onOpen: () -> Unit,
+) {
+    val chars = remember(summary) { summary.trim().length }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(onClick = onOpen)
+            .padding(horizontal = 6.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = HugeIcons.AiBrain01,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+            text = if (chars > 0) "长期记忆 · $chars 字" else "长期记忆 · 还没有",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = "查看 / 编辑",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f),
+        )
+        Icon(
+            imageVector = HugeIcons.ArrowRight01,
+            contentDescription = null,
+            modifier = Modifier.size(12.dp),
+            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+        )
+    }
+}
+
+/** 盘子素材（已裁到盘子内容 + 顶部留白）的宽高比，让头像位置可预测 */
+private const val PLATE_ASPECT = 752f / 534f
+/** 顶部背景卡片的宽高比，也用作选图后的固定裁剪比例 */
+private const val PROFILE_CARD_ASPECT = 1.58f
+/** 盘子是白瓷，文字用固定暖深色；否则深色主题下白字压白盘会看不见 */
+private val PlateTextStrong = Color(0xFF5E4A43)
+private val PlateTextWeak = Color(0xFF8C766C)
+
+/**
+ * 侧栏头像卡片：助手与用户的头像并排「坐在」盘子上，头像和盘子居中偏下放在圆角背景框内。
+ * 名字与相遇纪念日压在盘子内，用暖深色保证白瓷上可读；点击背景框可自定义图片。
+ */
+@Composable
+private fun DrawerProfileCard(
+    assistantName: String,
+    assistantAvatar: Avatar,
+    userName: String,
+    userAvatar: Avatar,
+    onUpdateUserAvatar: (Avatar) -> Unit,
+    onEditNickname: () -> Unit,
+    onEditAssistant: () -> Unit,
+    anniversaryDate: String,
+    onAnniversarySet: (String) -> Unit,
+    profileImage: String,
+    onPickProfileImage: () -> Unit,
+    showUserAvatarEditBadge: Boolean = true,
+) {
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 24.dp)
+    ) {
+        val cardWidth = maxWidth
+        // 背景框比盘子高一截，盘子放在中间偏下并轻微探出下沿，上方留出背景图位置
+        val cardHeight = cardWidth / PROFILE_CARD_ASPECT
+        val plateWidth = cardWidth * 0.66f
+        val plateHeight = plateWidth / PLATE_ASPECT
+        val avatarSize = plateWidth * 0.40f
+        // 卡片背后的圆角长方形背景，点击可替换自定义图片
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .width(cardWidth)
+                .height(cardHeight)
+                .clip(RoundedCornerShape(22.dp))
+                .clickable(onClick = onPickProfileImage)
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+        ) {
+            if (profileImage.isNotBlank()) {
+                AsyncImage(
+                    model = profileImage,
+                    contentDescription = "自定义背景图片",
+                    modifier = Modifier.matchParentSize(),
+                    contentScale = ContentScale.Crop,
+                )
+            }
+        }
+        // 盘子 + 头像：水平居中，垂直方向中间偏下，并稍微向下突出卡片
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .offset(y = 28.dp)
+                .width(plateWidth)
+                .height(plateHeight),
+        ) {
+            Image(
+                painter = painterResource(R.drawable.plate_1),
+                contentDescription = null,
+                modifier = Modifier.matchParentSize(),
+                contentScale = ContentScale.FillBounds,
+            )
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(horizontal = 12.dp)
+                    .padding(top = plateHeight * 0.055f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(0.dp),
+            ) {
+                // 两个头像并排相切，坐在盘子内沿
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(0.dp),
+                ) {
+                    UIAvatar(
+                        name = assistantName,
+                        value = assistantAvatar,
+                        onClick = onEditAssistant,
+                        modifier = Modifier.size(avatarSize),
+                    )
+                    UIAvatar(
+                        name = userName,
+                        value = userAvatar,
+                        onUpdate = onUpdateUserAvatar,
+                        showEditIndicator = showUserAvatarEditBadge,
+                        modifier = Modifier.size(avatarSize),
+                    )
+                }
+                Spacer(Modifier.height(2.dp))
+                Row(
+                    modifier = Modifier
+                        .clip(MaterialTheme.shapes.small)
+                        .clickable { onEditNickname() }
+                        .padding(horizontal = 6.dp, vertical = 0.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "$assistantName · $userName",
+                        style = MaterialTheme.typography.titleSmall,
+                        lineHeight = 18.sp,
+                        color = PlateTextStrong,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
+                AnniversaryRow(
+                    anniversaryDate = anniversaryDate,
+                    onSet = onAnniversarySet,
+                )
             }
         }
     }

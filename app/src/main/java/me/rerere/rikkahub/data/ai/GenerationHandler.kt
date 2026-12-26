@@ -40,12 +40,14 @@ import me.rerere.rikkahub.data.ai.transformers.onGenerationFinish
 import me.rerere.rikkahub.data.ai.transformers.transforms
 import me.rerere.rikkahub.data.ai.transformers.visualTransforms
 import me.rerere.rikkahub.data.ai.tools.buildMemoryTools
+import me.rerere.rikkahub.data.ai.tools.ToolDeferral
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.findModelById
 import me.rerere.rikkahub.data.datastore.findProvider
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.AssistantMemory
 import me.rerere.rikkahub.data.repository.MemoryRepository
+import me.rerere.rikkahub.utils.ConversationMemory
 import me.rerere.rikkahub.utils.applyPlaceholders
 import java.util.Locale
 import kotlin.time.Clock
@@ -82,12 +84,17 @@ class GenerationHandler(
         conversationSystemPrompt: String? = null,
         conversationModeInjectionIds: Set<Uuid> = emptySet(),
         conversationLorebookIds: Set<Uuid> = emptySet(),
+        conversationMemorySummary: String? = null,
         workspaceCwd: String? = null,
+        runtimeModeInstruction: String? = null,
     ): Flow<GenerationChunk> = flow {
         val provider = model.findProvider(settings.providers) ?: error("Provider not found")
         val providerImpl = providerManager.getProviderByType(provider)
 
         var messages: List<UIMessage> = messages
+
+        // MCP 工具按需加载：整次生成共用一个会话，激活状态跨 step 保留
+        val toolDeferral = ToolDeferral(settings.toolLoadingPolicy)
 
         for (stepIndex in 0 until maxSteps) {
             Log.i(TAG, "streamText: start step #$stepIndex (${model.id})")
@@ -115,6 +122,7 @@ class GenerationHandler(
                 }
                 addAll(tools)
             }
+            val stepTools = toolDeferral.select(toolsInternal)
 
             // Check if we have tool calls ready to continue after user interaction.
             val pendingTools = messages.lastOrNull()?.getTools()?.filter {
@@ -153,14 +161,16 @@ class GenerationHandler(
                     model = model,
                     providerImpl = providerImpl,
                     provider = provider,
-                    tools = toolsInternal,
+                    tools = stepTools,
                     memories = memories ?: emptyList(),
                     stream = assistant.streamOutput,
                     processingStatus = processingStatus,
                     conversationSystemPrompt = conversationSystemPrompt,
                     conversationModeInjectionIds = conversationModeInjectionIds,
                     conversationLorebookIds = conversationLorebookIds,
+                    conversationMemorySummary = conversationMemorySummary,
                     workspaceCwd = workspaceCwd,
+                    runtimeModeInstruction = runtimeModeInstruction,
                 )
                 messages = messages.visualTransforms(
                     transformers = outputTransformers,
@@ -359,7 +369,9 @@ class GenerationHandler(
         conversationSystemPrompt: String? = null,
         conversationModeInjectionIds: Set<Uuid> = emptySet(),
         conversationLorebookIds: Set<Uuid> = emptySet(),
+        conversationMemorySummary: String? = null,
         workspaceCwd: String? = null,
+        runtimeModeInstruction: String? = null,
     ) {
         val internalMessages = buildList {
             val system = buildString {
@@ -382,6 +394,18 @@ class GenerationHandler(
                 tools.forEach { tool ->
                     appendLine()
                     append(tool.systemPrompt(model, messages))
+                }
+                // 会话长期记忆（压缩生成的日记）：只放在 system 尾部，不进消息流、聊天页不渲染。
+                // 同一份摘要每次生成的尾部文本完全一致，因此不会打断 prompt 缓存。
+                val memoryBlock = ConversationMemory.buildSystemBlock(conversationMemorySummary.orEmpty())
+                if (memoryBlock.isNotEmpty()) {
+                    appendLine()
+                    append(memoryBlock)
+                }
+                // 线下见面 / 刚回到线上的回合级提示：只影响当次生成，不写入消息流。
+                if (!runtimeModeInstruction.isNullOrBlank()) {
+                    appendLine()
+                    append(runtimeModeInstruction)
                 }
             }
             if (system.isNotBlank()) add(UIMessage.system(prompt = system))

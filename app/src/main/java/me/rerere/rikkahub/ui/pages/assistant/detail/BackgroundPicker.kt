@@ -36,6 +36,8 @@ fun BackgroundPicker(
     modifier: Modifier = Modifier,
     background: String?,
     backgroundOpacity: Float = 1.0f,
+    title: String? = null,
+    description: String? = null,
     onUpdate: (String?) -> Unit
 ) {
     val filesManager: FilesManager = koinInject()
@@ -59,10 +61,10 @@ fun BackgroundPicker(
     FormItem(
         modifier = modifier,
         label = {
-            Text(stringResource(R.string.assistant_page_chat_background))
+            Text(title ?: stringResource(R.string.assistant_page_chat_background))
         },
         description = {
-            Text(stringResource(R.string.assistant_page_chat_background_desc))
+            Text(description ?: stringResource(R.string.assistant_page_chat_background_desc))
         }
     ) {
         Button(

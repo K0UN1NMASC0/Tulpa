@@ -25,13 +25,17 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
 import kotlinx.serialization.json.jsonObject
 import me.rerere.ai.core.MessageRole
 import me.rerere.ai.core.ReasoningLevel
 import me.rerere.ai.core.Tool
 import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.ModelAbility
+import me.rerere.ai.provider.Provider
 import me.rerere.ai.provider.ProviderManager
+import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.provider.TextGenerationParams
 import me.rerere.ai.ui.ToolApprovalState
 import me.rerere.ai.ui.UIMessage
@@ -62,6 +66,8 @@ import me.rerere.rikkahub.data.ai.transformers.StickerListTransformer
 import me.rerere.rikkahub.data.ai.transformers.PlaceholderTransformer
 import me.rerere.rikkahub.data.ai.transformers.PromptInjectionTransformer
 import me.rerere.rikkahub.data.ai.transformers.RegexOutputTransformer
+import me.rerere.rikkahub.data.ai.transformers.StickerTagTransformer
+import me.rerere.rikkahub.data.ai.transformers.TranslationSplitTransformer
 import me.rerere.rikkahub.data.ai.transformers.TemplateTransformer
 import me.rerere.rikkahub.data.ai.transformers.ThinkTagTransformer
 import me.rerere.rikkahub.data.ai.transformers.TimeReminderTransformer
@@ -86,6 +92,7 @@ import me.rerere.rikkahub.data.repository.MemoryRepository
 import me.rerere.rikkahub.data.repository.WorkspaceRepository
 import me.rerere.rikkahub.web.BadRequestException
 import me.rerere.rikkahub.web.NotFoundException
+import me.rerere.rikkahub.utils.ConversationMemory
 import me.rerere.rikkahub.utils.applyPlaceholders
 import me.rerere.workspace.WorkspaceShellStatus
 import java.time.Instant
@@ -133,7 +140,21 @@ private val outputTransformers by lazy {
         ThinkTagTransformer,
         Base64ImageToLocalFileTransformer,
         RegexOutputTransformer,
+        // 把“日文原文 + 中文译文”拆成原文（气泡上）+ translation（气泡下，中间装饰分隔线）
+        TranslationSplitTransformer,
+        // 把模型输出的 [[SEND_EMOJI: x]] 统一成入库格式【表情包:x】
+        StickerTagTransformer,
     )
+}
+
+/**
+ * 主动消息写入活跃会话的结果。
+ * 只有确认当前没有任何生成任务时才追加（Appended）；生成中返回 Busy，调用方直接放弃这条过期消息。
+ */
+sealed class ProactiveAppendResult {
+    data class Appended(val conversation: Conversation) : ProactiveAppendResult()
+    object Busy : ProactiveAppendResult()
+    object NoSession : ProactiveAppendResult()
 }
 
 class ChatService(
@@ -159,6 +180,28 @@ class ChatService(
     // 统一会话管理
     private val sessions = ConcurrentHashMap<Uuid, ConversationSession>()
     private val _sessionsVersion = MutableStateFlow(0L)
+
+    // 线下见面模式：当前正在线下的会话 + 曾经进入过线下的会话（持久记住，退出后需提醒模型回到线上）。
+    private val offlineModeConversations = ConcurrentHashMap.newKeySet<Uuid>()
+    private val offlineUsedConversations = ConcurrentHashMap.newKeySet<String>()
+    private val offlinePrefs by lazy {
+        context.getSharedPreferences("tulpa_offline_mode", Context.MODE_PRIVATE)
+    }
+
+    fun setOfflineMode(conversationId: Uuid, enabled: Boolean) {
+        if (enabled) {
+            offlineModeConversations.add(conversationId)
+            offlineUsedConversations.add(conversationId.toString())
+            offlinePrefs.edit().putBoolean(conversationId.toString(), true).apply()
+        } else {
+            offlineModeConversations.remove(conversationId)
+        }
+    }
+
+    private fun hasUsedOffline(conversationId: Uuid): Boolean {
+        return offlineUsedConversations.contains(conversationId.toString()) ||
+            offlinePrefs.getBoolean(conversationId.toString(), false)
+    }
 
     // 错误状态
     private val _errors = MutableStateFlow<List<ChatError>>(emptyList())
@@ -277,6 +320,10 @@ class ChatService(
                 }
             }
         }
+    }
+
+    fun hasActiveGeneration(): Boolean {
+        return sessions.values.any { it.isGenerating }
     }
 
     // ---- 初始化对话 ----
@@ -509,6 +556,10 @@ class ChatService(
 
             // start generating
             val session = getOrCreateSession(conversationId)
+            val runtimeModeInstruction = OfflineModePrompts.forTurn(
+                isOffline = offlineModeConversations.contains(conversationId),
+                hasUsedOffline = hasUsedOffline(conversationId),
+            )
             generationHandler.generateText(
                 settings = settings,
                 model = model,
@@ -524,7 +575,9 @@ class ChatService(
                 conversationSystemPrompt = conversation.customSystemPrompt,
                 conversationModeInjectionIds = conversation.modeInjectionIds,
                 conversationLorebookIds = conversation.lorebookIds,
+                conversationMemorySummary = conversation.memorySummary.ifBlank { null },
                 workspaceCwd = conversation.workspaceCwd,
+                runtimeModeInstruction = runtimeModeInstruction,
                 memories = if (assistant.useGlobalMemory) {
                     memoryRepository.getGlobalMemories()
                 } else {
@@ -538,7 +591,7 @@ class ChatService(
                     add(WeatherContextTransformer(context))
                     add(TimestampInjectionTransformer)
                     add(StickerListTransformer)
-                },
+                        },
                 outputTransformers = outputTransformers,
                 tools = buildList {
                     if (assistant.enableWebSearch) {
@@ -841,6 +894,40 @@ class ChatService(
 
     // ---- 压缩对话历史 ----
 
+    /**
+     * 更新长期记忆：
+     * - 首次压缩（旧记忆为空）直接使用新日记；
+     * - 之后每次压缩都把「旧记忆 + 新日记」交给模型重写成一篇，旧细节逐次淡忘，
+     *   而不是把新日记接在旧总结后面（那会留下两段重复内容，还要用户手动删）。
+     */
+    private suspend fun consolidateLongTermMemory(
+        providerHandler: Provider<ProviderSetting>,
+        providerSetting: ProviderSetting,
+        model: Model,
+        previous: String,
+        newSummaries: List<String>,
+        targetTokens: Int,
+        additionalPrompt: String,
+    ): String {
+        if (!ConversationMemory.needsRewrite(previous, newSummaries)) {
+            return ConversationMemory.directResult(previous, newSummaries)
+        }
+
+        val prompt = ConversationMemory.buildRewritePrompt(
+            previous = previous,
+            newSummaries = newSummaries,
+            targetTokens = targetTokens,
+            additionalContext = additionalPrompt,
+        )
+        val result = providerHandler.generateText(
+            providerSetting = providerSetting,
+            messages = listOf(UIMessage.user(prompt)),
+            params = backgroundTextGenerationParams(model),
+        )
+        return result.choices[0].message?.toText()?.trim()?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("Failed to rewrite long-term memory")
+    }
+
     suspend fun compressConversation(
         conversationId: Uuid,
         conversation: Conversation,
@@ -932,15 +1019,32 @@ class ChatService(
                 .awaitAll()
         }
 
-        val mergedSummary = compressedSummaries.joinToString("\n\n")
+        // 摘要不再插入消息流，改为写进会话级隐藏字段：聊天页看不到气泡，模型仍能“记得”。
+        // 旧记忆与新日记重写成一篇，旧细节逐次淡忘，避免旧总结后直接接新总结。
+        val mergedSummary = consolidateLongTermMemory(
+            providerHandler = providerHandler,
+            providerSetting = provider,
+            model = model,
+            previous = conversation.memorySummary,
+            newSummaries = compressedSummaries,
+            targetTokens = targetTokens,
+            additionalPrompt = additionalPrompt,
+        )
+        val coveredAt = maxOf(
+            conversation.summaryCoveredAt,
+            ConversationMemory.coveredAtOf(
+                messagesToCompress.map {
+                    it.createdAt.toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds()
+                }
+            ),
+        )
 
-        val newMessageNodes = buildList {
-            add(UIMessage.user(mergedSummary).toMessageNode())
-            addAll(messagesToKeep.map { it.toMessageNode() })
-        }
+        val newMessageNodes = messagesToKeep.map { it.toMessageNode() }
         val newConversation = conversation.copy(
             messageNodes = newMessageNodes,
             chatSuggestions = emptyList(),
+            memorySummary = mergedSummary,
+            summaryCoveredAt = coveredAt,
         )
 
         saveConversation(conversationId, newConversation)
@@ -1040,12 +1144,25 @@ class ChatService(
                 .awaitAll()
         }
 
-        val mergedSummary = compressedSummaries.joinToString("\n\n")
+        val mergedSummary = consolidateLongTermMemory(
+            providerHandler = providerHandler,
+            providerSetting = provider,
+            model = model,
+            previous = conversation.memorySummary,
+            newSummaries = compressedSummaries,
+            targetTokens = targetTokens,
+            additionalPrompt = additionalPrompt,
+        )
+        val coveredAt = maxOf(
+            conversation.summaryCoveredAt,
+            ConversationMemory.coveredAtOf(
+                messagesToCompress.map {
+                    it.createdAt.toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds()
+                }
+            ),
+        )
 
-        val newMessageNodes = buildList {
-            add(UIMessage.user(mergedSummary).toMessageNode())
-            addAll(messagesToKeep.map { it.toMessageNode() })
-        }
+        val newMessageNodes = messagesToKeep.map { it.toMessageNode() }
 
         // 新建对话，继承原对话的人格/注入/世界书等设定；原对话完全不动
         val branchConversation = Conversation(
@@ -1056,6 +1173,8 @@ class ChatService(
             modeInjectionIds = conversation.modeInjectionIds,
             lorebookIds = conversation.lorebookIds,
             folderId = conversation.folderId,
+            memorySummary = mergedSummary,
+            summaryCoveredAt = coveredAt,
         )
 
         saveConversation(branchConversation.id, branchConversation)
@@ -1077,18 +1196,26 @@ class ChatService(
     }
 
     /**
-     * 如果指定对话的 session 正在活跃（前台打开中），则向其内存态追加一条新 AI 消息。
-     * 用于主动消息/后台消息等场景：避免凭空创建 session，也避免 DB 与内存不同步导致的覆盖丢失。
-     * 如果 session 不存在，什么都不做（用户下次打开时会从 DB 加载到最新状态）。
+     * 仅当没有对话正在生成时，才把一条主动消息原子地追加到目标 session 的内存态。
+     *
+     * 必须在主线程调用（AppScope 与聊天状态更新都在主线程）：检查 isGenerating 与写
+     * session.state.value 之间不会被用户发送/重生成打断。生成期间聊天会按 messageNodes 的
+     * index 回写 chunk，这时若再往中间/末尾塞一个节点就会串位（旧主动消息顶到新回复上面），
+     * 所以生成中一律返回 Busy、由调用方丢弃这条消息。
+     *
+     * 没有活跃 session 时返回 NoSession，由调用方直接把消息落库（用户下次打开时会从 DB 加载）。
      */
-    fun syncNewMessageIfSessionActive(conversationId: Uuid, aiMessage: UIMessage) {
-        val session = sessions[conversationId] ?: return // 没有活跃 session，跳过
+    fun appendProactiveMessageIfIdle(conversationId: Uuid, aiMessage: UIMessage): ProactiveAppendResult {
+        if (hasActiveGeneration()) return ProactiveAppendResult.Busy
+        val session = sessions[conversationId] ?: return ProactiveAppendResult.NoSession
+        if (session.isGenerating) return ProactiveAppendResult.Busy
         val current = session.state.value
         val updatedConv = current.copy(
             messageNodes = current.messageNodes + aiMessage.toMessageNode(),
             updateAt = Instant.now()
         )
         session.state.value = updatedConv
+        return ProactiveAppendResult.Appended(updatedConv)
     }
 
     /**
@@ -1104,6 +1231,21 @@ class ChatService(
             updateConversationState(conversationId) { it.copy(folderId = folderId) }
         }
         conversationRepo.updateConversationFolderId(conversationId, folderId)
+    }
+
+    /**
+     * 更新会话长期记忆（侧栏「记忆」入口的查看 / 编辑 / 清空）。
+     *
+     * 与 moveConversationToFolder 同理：活跃 session 的内存态要一起改，
+     * 否则之后任何一次整对象保存都会把旧的 memory_summary 覆盖回去；
+     * 但落库只动 memory_summary 这一列，避免会话未加载时整对象把消息覆盖成空。
+     */
+    suspend fun updateConversationMemorySummary(conversationId: Uuid, summary: String) {
+        val trimmed = summary.trim()
+        if (sessions.containsKey(conversationId)) {
+            updateConversationState(conversationId) { it.copy(memorySummary = trimmed) }
+        }
+        conversationRepo.updateConversationMemorySummary(conversationId, trimmed)
     }
 
     /**

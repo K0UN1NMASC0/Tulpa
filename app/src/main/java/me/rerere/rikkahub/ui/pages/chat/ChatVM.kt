@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import me.rerere.rikkahub.AppScope
 import me.rerere.ai.provider.Model
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
@@ -55,6 +56,7 @@ class ChatVM(
     private val settingsStore: SettingsStore,
     private val conversationRepo: ConversationRepository,
     private val chatService: ChatService,
+    private val appScope: AppScope,
     val updateChecker: UpdateChecker,
     // private val analytics: FirebaseAnalytics, // Tulpa: Firebase disabled
     private val filesManager: FilesManager,
@@ -63,6 +65,8 @@ class ChatVM(
     private val _conversationId: Uuid = Uuid.parse(id)
     val conversation: StateFlow<Conversation> = chatService.getConversationFlow(_conversationId)
     var chatListInitialized by mutableStateOf(false) // 聊天列表是否已经滚动到底部
+    var offlineMode by mutableStateOf(false)
+        private set
 
     // 聊天输入状态 - 保存在 ViewModel 中避免 TransactionTooLargeException
     val inputState = ChatInputState()
@@ -95,9 +99,16 @@ class ChatVM(
     }
 
     override fun onCleared() {
+        chatService.setOfflineMode(_conversationId, false)
         super.onCleared()
         // 移除对话引用
         chatService.removeConversationReference(_conversationId)
+    }
+
+    fun updateOfflineMode(enabled: Boolean) {
+        if (offlineMode == enabled) return
+        offlineMode = enabled
+        chatService.setOfflineMode(_conversationId, enabled)
     }
 
     // 用户设置
@@ -232,6 +243,13 @@ class ChatVM(
         return chatService.forkConversationAtMessage(_conversationId, message.id)
     }
 
+    /** 编辑 / 清空会话长期记忆（压缩生成的日记，不进消息流） */
+    fun updateMemorySummary(summary: String) {
+        viewModelScope.launch {
+            chatService.updateConversationMemorySummary(_conversationId, summary)
+        }
+    }
+
     fun deleteMessage(message: UIMessage) {
         viewModelScope.launch {
             chatService.deleteMessage(_conversationId, message)
@@ -290,9 +308,12 @@ class ChatVM(
         }
     }
 
-    fun deleteConversation(conversation: Conversation) {
-        viewModelScope.launch {
+    fun deleteConversation(conversation: Conversation, onDeleted: () -> Unit = {}) {
+        // 删除可能紧接着会清掉当前 ChatVM（删的是当前窗口时立刻跳新聊天）；
+        // 绑定 viewModelScope 会让删除在跳转时被取消。改用进程级 AppScope，完成后再刷新/跳转。
+        appScope.launch {
             conversationRepo.deleteConversation(conversation)
+            onDeleted()
         }
     }
 
