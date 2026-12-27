@@ -144,7 +144,7 @@ class FavoriteContentFormatterTest {
         assertEquals(node.id.toString(), snapshot.nodeId)
         assertEquals("こんばんは。\nまだ起きてる？", snapshot.message.text)
         assertEquals("你好，还没睡吗？", snapshot.message.translation)
-        assertEquals(node.id.toString(), snapshot.message.messageId)
+        assertEquals(main.id.toString(), snapshot.message.messageId)
         assertEquals("今何してる？", snapshot.previousMessage?.text)
         assertFalse(snapshot.message.text.contains("time_reminder"))
     }
