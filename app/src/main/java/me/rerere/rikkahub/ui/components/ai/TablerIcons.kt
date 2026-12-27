@@ -92,4 +92,70 @@ object TablerIcons {
         "M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12",
         "M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3",
     )
+
+    val ArrowLeft: ImageVector = build(
+        "tabler-arrow-left",
+        "M5 12l14 0",
+        "M5 12l6 6",
+        "M5 12l6 -6",
+    )
+
+    val Search: ImageVector = build(
+        "tabler-search",
+        "M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0",
+        "M21 21l-6 -6",
+    )
+
+    val X: ImageVector = build(
+        "tabler-x",
+        "M18 6l-12 12",
+        "M6 6l12 12",
+    )
+
+    val Dots: ImageVector = build(
+        "tabler-dots",
+        "M4 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0",
+        "M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0",
+        "M18 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0",
+    )
+
+    val ArrowsUpDown: ImageVector = build(
+        "tabler-arrows-up-down",
+        "M7 3l0 18",
+        "M10 6l-3 -3l-3 3",
+        "M20 18l-3 3l-3 -3",
+        "M17 21l0 -18",
+    )
+
+    val ArrowsShuffle: ImageVector = build(
+        "tabler-arrows-shuffle",
+        "M18 4l3 3l-3 3",
+        "M18 20l3 -3l-3 -3",
+        "M3 7h3a5 5 0 0 1 5 5a5 5 0 0 0 5 5h5",
+        "M21 7h-5a4.978 4.978 0 0 0 -3 1m-4 8a4.984 4.984 0 0 1 -3 1h-3",
+    )
+
+    val ArrowUpRight: ImageVector = build(
+        "tabler-arrow-up-right",
+        "M17 7l-10 10",
+        "M8 7l9 0l0 9",
+    )
+
+    val LayoutList: ImageVector = build(
+        "tabler-layout-list",
+        "M9 6l11 0",
+        "M9 12l11 0",
+        "M9 18l11 0",
+        "M5 6l0 .01",
+        "M5 12l0 .01",
+        "M5 18l0 .01",
+    )
+
+    val LayoutGrid: ImageVector = build(
+        "tabler-layout-grid",
+        "M4 4m0 1a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z",
+        "M14 4m0 1a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z",
+        "M4 14m0 1a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z",
+        "M14 14m0 1a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z",
+    )
 }

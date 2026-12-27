@@ -39,7 +39,57 @@ data class NodeFavoriteTarget(
     val conversationTitle: String,
     val nodeId: Uuid,
     val node: MessageNode,
+    val previousNode: MessageNode? = null,
 )
+
+@Serializable
+data class FavoriteMessageSnapshot(
+    val messageId: String = "",
+    val role: String = "",
+    val text: String = "",
+    val translation: String? = null,
+    val createdAt: String = "",
+)
+
+@Serializable
+data class NodeFavoriteSnapshot(
+    val version: Int = 1,
+    val conversationId: String = "",
+    val conversationTitle: String = "",
+    val nodeId: String = "",
+    val message: FavoriteMessageSnapshot = FavoriteMessageSnapshot(),
+    val previousMessage: FavoriteMessageSnapshot? = null,
+)
+
+private val FAVORITE_TIME_REMINDER_PATTERN = Regex("""<time_reminder>[\s\S]*?</time_reminder>\n?""")
+
+/** 收藏完整的正文与译文；同时去掉仅用于模型的时间锚点。 */
+fun UIMessage.buildFavoriteMessageSnapshot(): FavoriteMessageSnapshot {
+    val text = parts
+        .filterIsInstance<UIMessagePart.Text>()
+        .map { FAVORITE_TIME_REMINDER_PATTERN.replace(it.text, "").trim() }
+        .filter { it.isNotBlank() }
+        .joinToString("\n\n")
+    return FavoriteMessageSnapshot(
+        messageId = id.toString(),
+        role = role.name,
+        text = text,
+        translation = translation?.trim()?.takeIf { it.isNotBlank() },
+        createdAt = createdAt.toString(),
+    )
+}
+
+fun NodeFavoriteTarget.buildFavoriteSnapshot(): NodeFavoriteSnapshot {
+    return NodeFavoriteSnapshot(
+        conversationId = conversationId.toString(),
+        conversationTitle = conversationTitle,
+        nodeId = nodeId.toString(),
+        message = node.currentMessage.buildFavoriteMessageSnapshot(),
+        previousMessage = runCatching {
+            previousNode?.currentMessage?.buildFavoriteMessageSnapshot()
+        }.getOrNull(),
+    )
+}
 
 fun UIMessage.buildFavoritePreview(maxLength: Int = 160): String {
     val plainText = parts

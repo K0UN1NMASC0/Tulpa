@@ -373,12 +373,16 @@ class ChatVM(
             if (currentlyFavorited) {
                 favoriteRepository.removeNodeFavorite(_conversationId, node.id)
             } else {
+                val nodes = conversation.value.messageNodes
+                val index = nodes.indexOfFirst { it.id == node.id }
+                val previousNode = nodes.getOrNull(index - 1)
                 favoriteRepository.addNodeFavorite(
                     NodeFavoriteTarget(
                         conversationId = _conversationId,
                         conversationTitle = conversation.value.title,
                         nodeId = node.id,
-                        node = node
+                        node = node,
+                        previousNode = previousNode,
                     )
                 )
             }
