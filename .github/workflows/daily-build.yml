@@ -119,7 +119,8 @@ jobs:
             --tests "me.rerere.rikkahub.service.OfflineModePromptsTest" \
             --tests "me.rerere.rikkahub.data.ai.tools.ToolDeferralTest" \
             --tests "me.rerere.rikkahub.data.model.PeriodRecordRulesTest" \
-            --tests "me.rerere.rikkahub.data.model.FavoriteContentFormatterTest"
+            --tests "me.rerere.rikkahub.data.model.FavoriteContentFormatterTest" \
+            --tests "me.rerere.rikkahub.ui.pages.chat.ConversationListPlaceholderTest"
           ./gradlew :ai:testDebugUnitTest --no-configuration-cache \
             --tests "me.rerere.ai.provider.providers.ClaudeProviderPromptCacheTest"
 

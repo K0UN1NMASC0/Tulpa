@@ -298,6 +298,9 @@
   <string name="chat_page_new_message">新消息</string>
   <string name="chat_page_nickname_placeholder">请输入昵称</string>
   <string name="chat_page_no_conversations">没有对话记录</string>
+  <string name="chat_page_loading_conversations">正在读取历史对话…</string>
+  <string name="chat_page_conversations_load_failed">读取历史对话失败</string>
+  <string name="chat_page_retry">重试</string>
   <string name="chat_page_regenerate_title">重新生成标题</string>
   <string name="chat_page_save">保存</string>
   <string name="chat_page_scroll_to_bottom">滚动到底部</string>

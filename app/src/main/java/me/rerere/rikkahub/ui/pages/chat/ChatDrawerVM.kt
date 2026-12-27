@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNot
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -41,7 +42,10 @@ class ChatDrawerVM(
     private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
+    // settingsFlow 的初值是 Settings.dummy()（assistantId 是默认助手），真实设置从
+    // DataStore 读完之前不要拿它建 Pager，否则侧栏会先查到一份空列表闪一下。
     private val assistantIdFlow = settingsStore.settingsFlow
+        .filterNot { it.init }
         .map { it.assistantId }
         .distinctUntilChanged()
 
