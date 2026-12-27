@@ -11,8 +11,8 @@ internal enum class ConversationListPlaceholder {
 /**
  * 决定历史对话列表为空时该显示什么。
  *
- * Paging 刚创建时 itemCount 就是 0，refresh 还是 Idle/Loading；只有首屏加载
- * 明确完成且确实没有数据时，才能显示「没有对话记录」。
+ * Paging 刚创建时 itemCount 就是 0，refresh 还是 Loading 或尚未完成的
+ * NotLoading；只有首屏加载明确完成且确实没有数据时，才能显示「没有对话记录」。
  */
 internal fun conversationListPlaceholder(
     itemCount: Int,

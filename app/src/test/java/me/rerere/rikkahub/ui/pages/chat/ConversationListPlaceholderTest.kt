@@ -15,10 +15,6 @@ class ConversationListPlaceholderTest {
         )
         assertEquals(
             ConversationListPlaceholder.Loading,
-            conversationListPlaceholder(0, LoadState.Idle)
-        )
-        assertEquals(
-            ConversationListPlaceholder.Loading,
             conversationListPlaceholder(0, LoadState.NotLoading(endOfPaginationReached = false))
         )
     }
