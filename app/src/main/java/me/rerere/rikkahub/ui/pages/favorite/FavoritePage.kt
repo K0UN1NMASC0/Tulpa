@@ -69,6 +69,8 @@ import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.model.FavoriteCategory
 import me.rerere.rikkahub.data.model.FavoriteContentFormatter
 import me.rerere.rikkahub.data.model.FavoriteDisplayContent
+import me.rerere.rikkahub.data.model.NodeFavoriteSnapshot
+import me.rerere.rikkahub.data.model.hasReadableContent
 import me.rerere.rikkahub.ui.components.ai.TablerIcons
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.utils.navigateToChatPage
@@ -96,12 +98,6 @@ private fun NodeFavoriteListItem.toFavoriteRecord(): FavoriteRecord {
         snapshot?.message?.translation?.takeIf { it.isNotBlank() }?.let {
             append('\n').append(FavoriteContentFormatter.markdownToPlainText(it))
         }
-        snapshot?.previousMessage?.text?.takeIf { it.isNotBlank() }?.let {
-            append('\n').append(FavoriteContentFormatter.markdownToPlainText(it))
-        }
-        snapshot?.previousMessage?.translation?.takeIf { it.isNotBlank() }?.let {
-            append('\n').append(FavoriteContentFormatter.markdownToPlainText(it))
-        }
     }.lowercase()
     return FavoriteRecord(item = this, display = display, searchable = searchable)
 }
@@ -121,6 +117,8 @@ fun FavoritePage(vm: FavoriteVM = koinViewModel()) {
     var grouped by rememberSaveable { mutableStateOf(false) }
     var readingRefKey by rememberSaveable { mutableStateOf<String?>(null) }
     var openingOriginal by remember { mutableStateOf(false) }
+    var recoveredFor by remember { mutableStateOf<String?>(null) }
+    var recoveredSnapshot by remember { mutableStateOf<NodeFavoriteSnapshot?>(null) }
 
     val readingItem = readingRefKey?.let { key -> favorites.firstOrNull { it.refKey == key } }
 
@@ -145,6 +143,18 @@ fun FavoritePage(vm: FavoriteVM = koinViewModel()) {
         }
     }
 
+    val readerNeedsRecovery = readingItem?.let { it.snapshot?.hasReadableContent() != true } == true
+
+    LaunchedEffect(readingItem?.refKey, readerNeedsRecovery) {
+        val item = readingItem
+        recoveredFor = null
+        recoveredSnapshot = null
+        if (item == null || item.snapshot?.hasReadableContent() == true) return@LaunchedEffect
+        val recovered = vm.recoverLegacySnapshot(item)
+        recoveredSnapshot = recovered
+        recoveredFor = item.refKey
+    }
+
     BackHandler(enabled = readingItem != null) {
         readingRefKey = null
     }
@@ -164,9 +174,16 @@ fun FavoritePage(vm: FavoriteVM = koinViewModel()) {
                 ) { innerPadding ->
                     val reader = readingItem
                     if (reader != null) {
+                        val recovered = recoveredSnapshot.takeIf { recoveredFor == reader.refKey }
+                        val effectiveSnapshot = reader.snapshot
+                            ?.takeIf { it.hasReadableContent() }
+                            ?: recovered
+                        val readerItem = reader.copy(snapshot = effectiveSnapshot)
+                        val recoveringLegacy = readerNeedsRecovery && recoveredFor != reader.refKey
                         FavoriteReaderScreen(
-                            item = reader,
+                            item = readerItem,
                             openingOriginal = openingOriginal,
+                            recoveringLegacy = recoveringLegacy,
                             onBack = {
                                 readingRefKey = null
                                 openingOriginal = false
@@ -175,12 +192,12 @@ fun FavoritePage(vm: FavoriteVM = koinViewModel()) {
                                 if (!openingOriginal) {
                                     openingOriginal = true
                                     scope.launch {
-                                        val target = vm.resolveOriginalTarget(reader)
+                                        val target = vm.resolveOriginalTarget(readerItem)
                                         openingOriginal = false
                                         when (target) {
                                             is FavoriteOriginalTarget.Open -> navigateToChatPage(
                                                 navController,
-                                                chatId = reader.conversationId,
+                                                chatId = readerItem.conversationId,
                                                 nodeId = target.nodeId,
                                             )
 

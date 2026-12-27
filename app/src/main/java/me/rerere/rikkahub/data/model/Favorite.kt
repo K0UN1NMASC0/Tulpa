@@ -62,6 +62,13 @@ data class NodeFavoriteSnapshot(
     val previousMessage: FavoriteMessageSnapshot? = null,
 )
 
+/** 快照里是否存有可直接阅读的正文；旧收藏的空快照 / 仅占位符都视为没有。 */
+fun NodeFavoriteSnapshot.hasReadableContent(): Boolean {
+    return message.text.isNotBlank() ||
+        !message.translation.isNullOrBlank() ||
+        message.attachments.isNotEmpty()
+}
+
 private val FAVORITE_TIME_REMINDER_PATTERN = Regex("""<time_reminder>[\s\S]*?</time_reminder>\n?""")
 
 /** 收藏完整的正文与译文；同时去掉仅用于模型的时间锚点。 */

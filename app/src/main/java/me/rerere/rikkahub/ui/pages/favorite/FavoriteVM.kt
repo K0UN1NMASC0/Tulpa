@@ -8,11 +8,15 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import me.rerere.rikkahub.data.db.entity.FavoriteEntity
 import me.rerere.rikkahub.data.favorite.NodeFavoriteAdapter
+import me.rerere.rikkahub.data.model.FavoriteLegacyRecovery
 import me.rerere.rikkahub.data.model.FavoriteType
 import me.rerere.rikkahub.data.model.NodeFavoriteSnapshot
+import me.rerere.rikkahub.data.model.buildFavoriteMessageSnapshot
 import me.rerere.rikkahub.data.model.findFavoriteMessageNodeId
+import me.rerere.rikkahub.data.model.hasReadableContent
 import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.data.repository.FavoriteRepository
+import me.rerere.rikkahub.utils.JsonInstant
 import kotlin.uuid.Uuid
 
 sealed interface FavoriteOriginalTarget {
@@ -70,6 +74,48 @@ class FavoriteVM(
         viewModelScope.launch {
             favoriteRepository.upsert(entity)
         }
+    }
+
+    /**
+     * 旧版收藏只存了截断摘要。这里只在原对话里找回被收藏的那一条消息，
+     * 拼成单条快照；成功后顺手回填 snapshotJson（保留其余元信息不变）。
+     */
+    suspend fun recoverLegacySnapshot(item: NodeFavoriteListItem): NodeFavoriteSnapshot? {
+        val original = item.snapshot
+        if (original?.hasReadableContent() == true) return original
+        val conversation = runCatching {
+            conversationRepository.getConversationById(item.conversationId)
+        }.getOrNull() ?: return null
+        val recovered = runCatching {
+            FavoriteLegacyRecovery.findMessage(
+                conversation = conversation,
+                favoriteNodeId = item.nodeId,
+                favoriteMessageId = original?.message?.messageId?.takeIf { it.isNotBlank() },
+                preview = item.preview,
+                favoriteCreatedAtMillis = item.createdAt,
+            )
+        }.getOrNull() ?: return null
+        val recoveredSnapshot = runCatching {
+            NodeFavoriteSnapshot(
+                conversationId = conversation.id.toString(),
+                conversationTitle = conversation.title.ifBlank { item.conversationTitle },
+                nodeId = recovered.nodeId.toString(),
+                message = recovered.message.buildFavoriteMessageSnapshot(),
+                previousMessage = original?.previousMessage,
+            )
+        }.getOrNull() ?: return null
+        if (!recoveredSnapshot.hasReadableContent()) return null
+
+        runCatching {
+            val entity = favoriteRepository.getByRefKey(item.refKey) ?: return@runCatching
+            val stored = NodeFavoriteAdapter.decodeSnapshot(entity)
+            if (stored?.hasReadableContent() != true) {
+                favoriteRepository.upsert(
+                    entity.copy(snapshotJson = JsonInstant.encodeToString(recoveredSnapshot))
+                )
+            }
+        }
+        return recoveredSnapshot
     }
 
     /**

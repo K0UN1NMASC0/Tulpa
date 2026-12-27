@@ -238,4 +238,25 @@ class FavoriteContentFormatterTest {
         assertNull(findFavoriteMessageNodeId(renamedNodes, oldNodeId, "no-such-message"))
     }
 
+    @Test
+    fun newFavoriteSnapshotStoresTheSingleBubbleInFull() {
+        val fullText = "**【冬の手紙】**\n\n" + "本文の続き。".repeat(80)
+        val message = UIMessage(
+            role = MessageRole.ASSISTANT,
+            parts = listOf(UIMessagePart.Text(fullText)),
+        )
+        val node = MessageNode.of(message)
+
+        val snapshot = NodeFavoriteTarget(
+            conversationId = Uuid.random(),
+            conversationTitle = "夜の窓辺",
+            nodeId = node.id,
+            node = node,
+        ).buildFavoriteSnapshot()
+
+        assertEquals(fullText, snapshot.message.text)
+        assertTrue(snapshot.message.text.length > 160)
+        assertEquals(message.id.toString(), snapshot.message.messageId)
+    }
+
 }
