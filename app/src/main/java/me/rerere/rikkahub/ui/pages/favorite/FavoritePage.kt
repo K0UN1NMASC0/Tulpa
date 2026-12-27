@@ -69,7 +69,6 @@ import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.model.FavoriteCategory
 import me.rerere.rikkahub.data.model.FavoriteContentFormatter
 import me.rerere.rikkahub.data.model.FavoriteDisplayContent
-import me.rerere.rikkahub.data.model.FavoriteMessageSnapshot
 import me.rerere.rikkahub.ui.components.ai.TablerIcons
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.utils.navigateToChatPage
@@ -103,14 +102,6 @@ private fun NodeFavoriteListItem.toFavoriteRecord(): FavoriteRecord {
         snapshot?.previousMessage?.translation?.takeIf { it.isNotBlank() }?.let {
             append('\n').append(FavoriteContentFormatter.markdownToPlainText(it))
         }
-        snapshot?.conversationMessages?.forEach { message ->
-            message.text.takeIf { it.isNotBlank() }?.let {
-                append('\n').append(FavoriteContentFormatter.markdownToPlainText(it))
-            }
-            message.translation?.takeIf { it.isNotBlank() }?.let {
-                append('\n').append(FavoriteContentFormatter.markdownToPlainText(it))
-            }
-        }
     }.lowercase()
     return FavoriteRecord(item = this, display = display, searchable = searchable)
 }
@@ -132,10 +123,6 @@ fun FavoritePage(vm: FavoriteVM = koinViewModel()) {
     var openingOriginal by remember { mutableStateOf(false) }
 
     val readingItem = readingRefKey?.let { key -> favorites.firstOrNull { it.refKey == key } }
-    var readerMessages by remember(readingRefKey) {
-        mutableStateOf(readingItem?.snapshot?.conversationMessages.orEmpty())
-    }
-    var readerLoading by remember(readingRefKey) { mutableStateOf(readingRefKey != null) }
 
     fun removeFavorite(item: NodeFavoriteListItem) {
         scope.launch {
@@ -155,18 +142,6 @@ fun FavoritePage(vm: FavoriteVM = koinViewModel()) {
     LaunchedEffect(readingRefKey, readingItem) {
         if (readingRefKey != null && readingItem == null) {
             readingRefKey = null
-        }
-    }
-
-    LaunchedEffect(readingItem?.refKey) {
-        val current = readingItem
-        if (current == null) {
-            readerLoading = false
-        } else {
-            readerLoading = true
-            readerMessages = current.snapshot?.conversationMessages.orEmpty()
-            readerMessages = vm.loadConversationMessages(current)
-            readerLoading = false
         }
     }
 
@@ -191,8 +166,6 @@ fun FavoritePage(vm: FavoriteVM = koinViewModel()) {
                     if (reader != null) {
                         FavoriteReaderScreen(
                             item = reader,
-                            conversationMessages = readerMessages,
-                            loadingConversation = readerLoading,
                             openingOriginal = openingOriginal,
                             onBack = {
                                 readingRefKey = null

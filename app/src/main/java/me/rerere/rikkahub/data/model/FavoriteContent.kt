@@ -1,7 +1,6 @@
 package me.rerere.rikkahub.data.model
 
 import java.time.Instant
-import java.time.LocalDateTime
 import java.time.ZoneId
 
 enum class FavoriteCategory(val label: String) {
@@ -72,16 +71,6 @@ object FavoriteContentFormatter {
         val month = date.monthValue.toString().padStart(2, '0')
         val day = date.dayOfMonth.toString().padStart(2, '0')
         return "${date.year}.$month.$day"
-    }
-
-    /** 完整对话里每条消息旁的小时间，例如 12.25 · 14:09。解析失败就不显示。 */
-    fun formatMessageTime(createdAt: String): String {
-        val time = runCatching { LocalDateTime.parse(createdAt) }.getOrNull() ?: return ""
-        val month = time.monthValue.toString().padStart(2, '0')
-        val day = time.dayOfMonth.toString().padStart(2, '0')
-        val hour = time.hour.toString().padStart(2, '0')
-        val minute = time.minute.toString().padStart(2, '0')
-        return "$month.$day · $hour:$minute"
     }
 
     fun markdownToPlainText(markdown: String): String {

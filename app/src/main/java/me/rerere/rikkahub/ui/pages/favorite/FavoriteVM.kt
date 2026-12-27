@@ -9,11 +9,8 @@ import kotlinx.coroutines.launch
 import me.rerere.rikkahub.data.db.entity.FavoriteEntity
 import me.rerere.rikkahub.data.favorite.NodeFavoriteAdapter
 import me.rerere.rikkahub.data.model.FavoriteType
-import me.rerere.rikkahub.data.model.FavoriteMessageSnapshot
 import me.rerere.rikkahub.data.model.NodeFavoriteSnapshot
-import me.rerere.rikkahub.data.model.buildFavoriteConversationMessages
 import me.rerere.rikkahub.data.model.findFavoriteMessageNodeId
-import me.rerere.rikkahub.data.model.mergeFavoriteConversationMessages
 import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.data.repository.FavoriteRepository
 import kotlin.uuid.Uuid
@@ -73,20 +70,6 @@ class FavoriteVM(
         viewModelScope.launch {
             favoriteRepository.upsert(entity)
         }
-    }
-
-    /**
-     * 阅读页的完整对话 = 收藏时保存的对话快照 ∪ 仍然存在的原对话。
-     * 原对话被原地压缩（节点 id 改变）不影响这里；原对话删了也还能看快照。
-     */
-    suspend fun loadConversationMessages(item: NodeFavoriteListItem): List<FavoriteMessageSnapshot> {
-        val stored = item.snapshot?.conversationMessages.orEmpty()
-        val live = runCatching {
-            conversationRepository.getConversationById(item.conversationId)
-                ?.buildFavoriteConversationMessages()
-                .orEmpty()
-        }.getOrDefault(emptyList())
-        return mergeFavoriteConversationMessages(stored, live)
     }
 
     /**
