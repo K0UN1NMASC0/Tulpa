@@ -65,4 +65,31 @@ object TablerIcons {
         "M17 4a2 2 0 0 0 2 2a2 2 0 0 0 -2 2a2 2 0 0 0 -2 -2a2 2 0 0 0 2 -2",
         "M19 11h2m-1 -1v2",
     )
+
+    /** 生理期记录（Tabler: calendar-heart） */
+    val CalendarHeart: ImageVector = build(
+        "tabler-calendar-heart",
+        "M11.5 21h-5.5a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v4",
+        "M16 3v4",
+        "M8 3v4",
+        "M4 11h16",
+        "M18 22l3.35 -3.284a2.143 2.143 0 0 0 .005 -3.071a2.242 2.242 0 0 0 -3.129 -.006l-.224 .22l-.223 -.22a2.242 2.242 0 0 0 -3.128 -.006a2.143 2.143 0 0 0 -.006 3.071l3.355 3.296",
+    )
+
+    /** 修改记录（Tabler: pencil） */
+    val Pencil: ImageVector = build(
+        "tabler-pencil",
+        "M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4",
+        "M13.5 6.5l4 4",
+    )
+
+    /** 删除记录（Tabler: trash） */
+    val Trash: ImageVector = build(
+        "tabler-trash",
+        "M4 7l16 0",
+        "M10 11l0 6",
+        "M14 11l0 6",
+        "M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12",
+        "M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3",
+    )
 }

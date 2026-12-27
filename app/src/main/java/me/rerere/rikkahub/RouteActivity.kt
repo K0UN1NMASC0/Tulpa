@@ -131,6 +131,7 @@ import me.rerere.rikkahub.ui.pages.avatarframe.AvatarFrameEditorPage
 import me.rerere.rikkahub.ui.pages.stats.StatsPage
 import me.rerere.rikkahub.ui.pages.voice.VoiceArchivePage
 import me.rerere.rikkahub.ui.pages.translator.TranslatorPage
+import me.rerere.rikkahub.ui.pages.period.PeriodTrackerPage
 import me.rerere.rikkahub.ui.pages.webview.WebViewPage
 import me.rerere.rikkahub.ui.pages.home.HomePage
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
@@ -554,6 +555,10 @@ class RouteActivity : ComponentActivity() {
                                 VoiceArchivePage()
                             }
 
+                            entry<Screen.PeriodTracker> {
+                                PeriodTrackerPage()
+                            }
+
                             entry<Screen.AvatarFrameEditor> { key ->
                                 AvatarFrameEditorPage(target = key.target)
                             }
@@ -771,6 +776,9 @@ sealed interface Screen : NavKey {
 
     @Serializable
     data object VoiceArchive : Screen
+
+    @Serializable
+    data object PeriodTracker : Screen
 
     @Serializable
     data class AvatarFrameEditor(val target: String = "user") : Screen
