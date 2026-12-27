@@ -69,6 +69,7 @@ import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.model.FavoriteCategory
 import me.rerere.rikkahub.data.model.FavoriteContentFormatter
 import me.rerere.rikkahub.data.model.FavoriteDisplayContent
+import me.rerere.rikkahub.data.model.FavoriteMessageSnapshot
 import me.rerere.rikkahub.ui.components.ai.TablerIcons
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.utils.navigateToChatPage
@@ -102,6 +103,14 @@ private fun NodeFavoriteListItem.toFavoriteRecord(): FavoriteRecord {
         snapshot?.previousMessage?.translation?.takeIf { it.isNotBlank() }?.let {
             append('\n').append(FavoriteContentFormatter.markdownToPlainText(it))
         }
+        snapshot?.conversationMessages?.forEach { message ->
+            message.text.takeIf { it.isNotBlank() }?.let {
+                append('\n').append(FavoriteContentFormatter.markdownToPlainText(it))
+            }
+            message.translation?.takeIf { it.isNotBlank() }?.let {
+                append('\n').append(FavoriteContentFormatter.markdownToPlainText(it))
+            }
+        }
     }.lowercase()
     return FavoriteRecord(item = this, display = display, searchable = searchable)
 }
@@ -123,6 +132,10 @@ fun FavoritePage(vm: FavoriteVM = koinViewModel()) {
     var openingOriginal by remember { mutableStateOf(false) }
 
     val readingItem = readingRefKey?.let { key -> favorites.firstOrNull { it.refKey == key } }
+    var readerMessages by remember(readingRefKey) {
+        mutableStateOf(readingItem?.snapshot?.conversationMessages.orEmpty())
+    }
+    var readerLoading by remember(readingRefKey) { mutableStateOf(readingRefKey != null) }
 
     fun removeFavorite(item: NodeFavoriteListItem) {
         scope.launch {
@@ -142,6 +155,18 @@ fun FavoritePage(vm: FavoriteVM = koinViewModel()) {
     LaunchedEffect(readingRefKey, readingItem) {
         if (readingRefKey != null && readingItem == null) {
             readingRefKey = null
+        }
+    }
+
+    LaunchedEffect(readingItem?.refKey) {
+        val current = readingItem
+        if (current == null) {
+            readerLoading = false
+        } else {
+            readerLoading = true
+            readerMessages = current.snapshot?.conversationMessages.orEmpty()
+            readerMessages = vm.loadConversationMessages(current)
+            readerLoading = false
         }
     }
 
@@ -166,6 +191,8 @@ fun FavoritePage(vm: FavoriteVM = koinViewModel()) {
                     if (reader != null) {
                         FavoriteReaderScreen(
                             item = reader,
+                            conversationMessages = readerMessages,
+                            loadingConversation = readerLoading,
                             openingOriginal = openingOriginal,
                             onBack = {
                                 readingRefKey = null
@@ -175,16 +202,19 @@ fun FavoritePage(vm: FavoriteVM = koinViewModel()) {
                                 if (!openingOriginal) {
                                     openingOriginal = true
                                     scope.launch {
-                                        val canOpen = vm.canOpenOriginal(reader)
+                                        val target = vm.resolveOriginalTarget(reader)
                                         openingOriginal = false
-                                        if (canOpen) {
-                                            navigateToChatPage(
+                                        when (target) {
+                                            is FavoriteOriginalTarget.Open -> navigateToChatPage(
                                                 navController,
                                                 chatId = reader.conversationId,
-                                                nodeId = reader.nodeId,
+                                                nodeId = target.nodeId,
                                             )
-                                        } else {
-                                            snackbarHostState.showSnackbar("原对话已归档压缩，当前展示为收藏快照")
+
+                                            FavoriteOriginalTarget.Missing ->
+                                                snackbarHostState.showSnackbar(
+                                                    "原对话已不在本地，当前展示的是收藏快照"
+                                                )
                                         }
                                     }
                                 }

@@ -383,6 +383,7 @@ class ChatVM(
                         nodeId = node.id,
                         node = node,
                         previousNode = previousNode,
+                        conversationNodes = nodes,
                     )
                 )
             }

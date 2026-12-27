@@ -9,10 +9,19 @@ import kotlinx.coroutines.launch
 import me.rerere.rikkahub.data.db.entity.FavoriteEntity
 import me.rerere.rikkahub.data.favorite.NodeFavoriteAdapter
 import me.rerere.rikkahub.data.model.FavoriteType
+import me.rerere.rikkahub.data.model.FavoriteMessageSnapshot
 import me.rerere.rikkahub.data.model.NodeFavoriteSnapshot
+import me.rerere.rikkahub.data.model.buildFavoriteConversationMessages
+import me.rerere.rikkahub.data.model.findFavoriteMessageNodeId
+import me.rerere.rikkahub.data.model.mergeFavoriteConversationMessages
 import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.data.repository.FavoriteRepository
 import kotlin.uuid.Uuid
+
+sealed interface FavoriteOriginalTarget {
+    data class Open(val nodeId: Uuid?) : FavoriteOriginalTarget
+    data object Missing : FavoriteOriginalTarget
+}
 
 data class NodeFavoriteListItem(
     val id: String,
@@ -66,10 +75,38 @@ class FavoriteVM(
         }
     }
 
-    suspend fun canOpenOriginal(item: NodeFavoriteListItem): Boolean {
-        return runCatching {
-            val conversation = conversationRepository.getConversationById(item.conversationId)
-            conversation?.messageNodes?.any { it.id == item.nodeId } == true
+    /**
+     * 阅读页的完整对话 = 收藏时保存的对话快照 ∪ 仍然存在的原对话。
+     * 原对话被原地压缩（节点 id 改变）不影响这里；原对话删了也还能看快照。
+     */
+    suspend fun loadConversationMessages(item: NodeFavoriteListItem): List<FavoriteMessageSnapshot> {
+        val stored = item.snapshot?.conversationMessages.orEmpty()
+        val live = runCatching {
+            conversationRepository.getConversationById(item.conversationId)
+                ?.buildFavoriteConversationMessages()
+                .orEmpty()
+        }.getOrDefault(emptyList())
+        return mergeFavoriteConversationMessages(stored, live)
+    }
+
+    /**
+     * 只要原对话还在就允许跳回；目标节点被压缩重写后，用消息 id 尝试找回新节点。
+     * 找不到节点也没关系：回到对话本身，不把“还在的对话”误报成已归档。
+     */
+    suspend fun resolveOriginalTarget(item: NodeFavoriteListItem): FavoriteOriginalTarget {
+        val exists = runCatching {
+            conversationRepository.existsConversationById(item.conversationId)
         }.getOrDefault(false)
+        if (!exists) return FavoriteOriginalTarget.Missing
+        val nodeId = runCatching {
+            conversationRepository.getConversationById(item.conversationId)?.let { conversation ->
+                findFavoriteMessageNodeId(
+                    nodes = conversation.messageNodes,
+                    favoriteNodeId = item.nodeId,
+                    favoriteMessageId = item.snapshot?.message?.messageId,
+                )
+            }
+        }.getOrNull()
+        return FavoriteOriginalTarget.Open(nodeId)
     }
 }

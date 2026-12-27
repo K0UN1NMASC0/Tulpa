@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,13 +18,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -39,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.rerere.rikkahub.data.model.FavoriteContentFormatter
+import me.rerere.rikkahub.data.model.FavoriteDisplayContent
 import me.rerere.rikkahub.data.model.FavoriteMessageSnapshot
 import me.rerere.rikkahub.ui.components.ai.TablerIcons
 import me.rerere.rikkahub.ui.components.richtext.MarkdownBlock
@@ -53,6 +61,8 @@ private val placeholderPreviews = setOf(
 @Composable
 internal fun FavoriteReaderScreen(
     item: NodeFavoriteListItem,
+    conversationMessages: List<FavoriteMessageSnapshot>,
+    loadingConversation: Boolean,
     openingOriginal: Boolean,
     onBack: () -> Unit,
     onOpenOriginal: () -> Unit,
@@ -73,6 +83,7 @@ internal fun FavoriteReaderScreen(
     val previousPlain = remember(snapshot?.previousMessage) {
         snapshot?.previousMessage?.let(::contextPlainText).orEmpty()
     }
+    val hasConversation = conversationMessages.isNotEmpty()
 
     Column(modifier = modifier.fillMaxSize()) {
         Row(
@@ -98,98 +109,418 @@ internal fun FavoriteReaderScreen(
             BackToOriginalButton(opening = openingOriginal, onClick = onOpenOriginal)
         }
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .verticalScroll(rememberScrollState()),
-            contentAlignment = Alignment.TopCenter,
-        ) {
-            Column(
-                modifier = Modifier
-                    .widthIn(max = 660.dp)
-                    .fillMaxWidth()
-                    .padding(start = 26.dp, end = 26.dp, top = 18.dp, bottom = 64.dp),
-            ) {
-                ReaderMeta(windowName = windowName, date = date)
-                Spacer(Modifier.height(30.dp))
+        when {
+            hasConversation -> FullConversationReader(
+                messages = conversationMessages,
+                display = display,
+                targetMessageId = snapshot?.message?.messageId.orEmpty(),
+                windowName = windowName,
+                date = date,
+                syncing = loadingConversation,
+                modifier = Modifier.fillMaxWidth().weight(1f),
+            )
 
-                if (hasFullSnapshot) {
-                    if (display.title != null) {
-                        ReaderTitle(display.title)
-                    }
-                    if (display.body.isNotBlank()) {
-                        MarkdownBlock(
-                            content = display.body,
-                            modifier = Modifier.fillMaxWidth(),
-                            style = TextStyle(
-                                color = FavoriteLook.Ink,
-                                fontFamily = FavoriteLook.Serif,
-                                fontSize = 17.5.sp,
-                                fontWeight = FontWeight.Normal,
-                                lineHeight = 30.sp,
-                                letterSpacing = 0.1.sp,
-                            ),
-                        )
-                    }
-                    if (snapshotTranslation.isNotEmpty()) {
+            loadingConversation -> LoadingConversationState(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+            )
+
+            else -> Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 660.dp)
+                        .fillMaxWidth()
+                        .padding(start = 26.dp, end = 26.dp, top = 18.dp, bottom = 64.dp),
+                ) {
+                    ReaderMeta(windowName = windowName, date = date)
+                    Spacer(Modifier.height(30.dp))
+
+                    if (hasFullSnapshot) {
+                        if (display.title != null) {
+                            ReaderTitle(display.title)
+                        }
                         if (display.body.isNotBlank()) {
-                            ReaderDivider(top = 26.dp, bottom = 20.dp)
+                            MarkdownBlock(
+                                content = display.body,
+                                modifier = Modifier.fillMaxWidth(),
+                                style = readerBodyStyle(),
+                            )
+                        }
+                        if (snapshotTranslation.isNotEmpty()) {
+                            if (display.body.isNotBlank()) {
+                                ReaderDivider(top = 26.dp, bottom = 20.dp)
+                            }
+                            ReaderTranslationLabel()
+                            MarkdownBlock(
+                                content = snapshotTranslation,
+                                modifier = Modifier.fillMaxWidth(),
+                                style = readerTranslationStyle(),
+                            )
+                        }
+                        val attachments = snapshot?.message?.attachments.orEmpty()
+                        if (attachments.isNotEmpty()) {
+                            Spacer(Modifier.height(14.dp))
+                            Text(
+                                text = attachments.joinToString(" · ") { "〔$it〕" },
+                                color = FavoriteLook.InkFaint,
+                                fontFamily = FavoriteLook.Sans,
+                                fontSize = 12.sp,
+                            )
+                        }
+                        if (previousPlain.isNotBlank()) {
+                            Spacer(Modifier.height(30.dp))
+                            PreviousMessageCard(text = previousPlain)
+                        }
+                    } else if (hasLegacyText) {
+                        if (display.title != null) {
+                            ReaderTitle(display.title)
                         }
                         Text(
-                            text = "译 文",
-                            color = FavoriteLook.Accent,
+                            text = display.excerpt.ifBlank { display.plainText },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = FavoriteLook.Ink,
+                            fontFamily = FavoriteLook.Serif,
+                            fontSize = 17.5.sp,
+                            lineHeight = 30.sp,
+                        )
+                        Spacer(Modifier.height(26.dp))
+                        Text(
+                            text = "旧版收藏摘要",
+                            color = FavoriteLook.InkFaint,
                             fontFamily = FavoriteLook.Sans,
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            letterSpacing = 2.sp,
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        MarkdownBlock(
-                            content = snapshotTranslation,
-                            modifier = Modifier.fillMaxWidth(),
-                            style = TextStyle(
-                                color = FavoriteLook.InkSoft,
-                                fontFamily = FavoriteLook.Serif,
-                                fontSize = 16.5.sp,
-                                lineHeight = 28.5.sp,
-                                letterSpacing = 0.1.sp,
-                            ),
+                            letterSpacing = 1.2.sp,
                         )
                     }
-                    if (previousPlain.isNotBlank()) {
-                        Spacer(Modifier.height(30.dp))
-                        PreviousMessageCard(text = previousPlain)
-                    }
-                } else if (hasLegacyText) {
-                    if (display.title != null) {
-                        ReaderTitle(display.title)
-                    }
-                    Text(
-                        text = display.excerpt.ifBlank { display.plainText },
-                        modifier = Modifier.fillMaxWidth(),
-                        color = FavoriteLook.Ink,
-                        fontFamily = FavoriteLook.Serif,
-                        fontSize = 17.5.sp,
-                        lineHeight = 30.sp,
-                    )
-                    Spacer(Modifier.height(26.dp))
-                    Text(
-                        text = "旧版收藏摘要",
-                        color = FavoriteLook.InkFaint,
-                        fontFamily = FavoriteLook.Sans,
-                        fontSize = 11.sp,
-                        letterSpacing = 1.2.sp,
-                    )
-                }
 
-                if (!hasFullSnapshot && !hasLegacyText) {
-                    EmptySnapshotState(isLegacy = snapshot == null)
+                    if (!hasFullSnapshot && !hasLegacyText) {
+                        EmptySnapshotState(isLegacy = snapshot == null)
+                    }
                 }
             }
         }
     }
 }
+
+@Composable
+private fun FullConversationReader(
+    messages: List<FavoriteMessageSnapshot>,
+    display: FavoriteDisplayContent,
+    targetMessageId: String,
+    windowName: String,
+    date: String,
+    syncing: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val listState = rememberLazyListState()
+    val targetIndex = remember(messages, targetMessageId) {
+        if (targetMessageId.isBlank()) -1 else messages.indexOfFirst { it.messageId == targetMessageId }
+    }
+    var locatedTarget by rememberSaveable(targetMessageId) { mutableStateOf(false) }
+
+    LaunchedEffect(targetIndex, messages.size) {
+        if (!locatedTarget && targetIndex >= 0) {
+            listState.scrollToItem(targetIndex)
+            locatedTarget = true
+        }
+    }
+
+    Box(modifier = modifier, contentAlignment = Alignment.TopCenter) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 660.dp)
+                .fillMaxSize(),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 26.dp, end = 26.dp, top = 14.dp),
+            ) {
+                ReaderMeta(windowName = windowName, date = date)
+                if (!display.title.isNullOrBlank()) {
+                    Spacer(Modifier.height(22.dp))
+                    ReaderTitle(display.title, compact = true)
+                }
+                Spacer(Modifier.height(20.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "完整对话",
+                        color = FavoriteLook.Accent,
+                        fontFamily = FavoriteLook.Sans,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 1.6.sp,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = buildString {
+                            append("${messages.size} 条")
+                            when {
+                                syncing -> append(" · 正在同步")
+                                targetIndex >= 0 -> append(" · 已定位到收藏")
+                            }
+                        },
+                        color = FavoriteLook.InkFaint,
+                        fontFamily = FavoriteLook.Mono,
+                        fontSize = 10.5.sp,
+                        letterSpacing = 0.2.sp,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(0.7.dp)
+                        .background(FavoriteLook.Hairline)
+                )
+            }
+
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 10.dp, bottom = 58.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                itemsIndexed(
+                    items = messages,
+                    key = { index, message -> "${message.messageId.ifBlank { "message" }}-$index" },
+                ) { _, message ->
+                    TranscriptMessage(
+                        message = message,
+                        isTarget = message.messageId.isNotBlank() && message.messageId == targetMessageId,
+                    )
+                }
+                item(key = "reader_conversation_end") {
+                    ReaderEndMark(count = messages.size, syncing = syncing)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TranscriptMessage(
+    message: FavoriteMessageSnapshot,
+    isTarget: Boolean,
+) {
+    val rawText = message.text.trim()
+    val translation = message.translation.orEmpty().trim()
+    val time = remember(message.createdAt) { FavoriteContentFormatter.formatMessageTime(message.createdAt) }
+    val shape = RoundedCornerShape(20.dp)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = if (isTarget) 8.dp else 4.dp),
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = shape,
+            color = if (isTarget) FavoriteLook.AccentWash else Color.Transparent,
+            border = if (isTarget) BorderStroke(0.9.dp, FavoriteLook.Accent.copy(alpha = 0.34f)) else null,
+        ) {
+            Column(
+                modifier = Modifier.padding(
+                    horizontal = if (isTarget) 17.dp else 3.dp,
+                    vertical = if (isTarget) 16.dp else 11.dp,
+                ),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = roleLabelOf(message.role),
+                        color = if (isTarget) FavoriteLook.AccentDeep else FavoriteLook.InkSoft,
+                        fontFamily = FavoriteLook.Sans,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 1.sp,
+                    )
+                    if (time.isNotBlank()) {
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = time,
+                            color = FavoriteLook.InkFaint,
+                            fontFamily = FavoriteLook.Mono,
+                            fontSize = 10.5.sp,
+                            letterSpacing = 0.2.sp,
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (isTarget) {
+                        val badgeShape = RoundedCornerShape(100.dp)
+                        Text(
+                            text = "收 藏",
+                            color = FavoriteLook.AccentDeep,
+                            fontFamily = FavoriteLook.Serif,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.8.sp,
+                            modifier = Modifier
+                                .clip(badgeShape)
+                                .background(FavoriteLook.Card.copy(alpha = 0.9f))
+                                .border(BorderStroke(0.7.dp, FavoriteLook.Border), badgeShape)
+                                .padding(horizontal = 9.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+                if (rawText.isNotBlank()) {
+                    Spacer(Modifier.height(9.dp))
+                    MarkdownBlock(
+                        content = rawText,
+                        modifier = Modifier.fillMaxWidth(),
+                        style = readerBodyStyle(),
+                    )
+                }
+                if (message.attachments.isNotEmpty()) {
+                    if (rawText.isNotBlank()) Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = message.attachments.joinToString(" · ") { "〔$it〕" },
+                        color = FavoriteLook.InkFaint,
+                        fontFamily = FavoriteLook.Sans,
+                        fontSize = 12.sp,
+                        lineHeight = 20.sp,
+                    )
+                }
+                if (translation.isNotBlank()) {
+                    Spacer(Modifier.height(12.dp))
+                    ReaderDivider(top = 0.dp, bottom = 10.dp)
+                    ReaderTranslationLabel()
+                    MarkdownBlock(
+                        content = translation,
+                        modifier = Modifier.fillMaxWidth(),
+                        style = readerTranslationStyle(),
+                    )
+                }
+            }
+        }
+        if (!isTarget) {
+            Spacer(Modifier.height(10.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(0.6.dp)
+                    .background(FavoriteLook.Hairline.copy(alpha = 0.55f))
+            )
+        }
+    }
+}
+
+private fun roleLabelOf(role: String): String = when (role.uppercase()) {
+    "USER" -> "我"
+    "ASSISTANT" -> "TA"
+    "SYSTEM" -> "系统"
+    "TOOL" -> "工具"
+    else -> "消息"
+}
+
+@Composable
+private fun ReaderTranslationLabel() {
+    Spacer(Modifier.height(0.dp))
+    Text(
+        text = "译 文",
+        color = FavoriteLook.Accent,
+        fontFamily = FavoriteLook.Sans,
+        fontSize = 10.5.sp,
+        fontWeight = FontWeight.Medium,
+        letterSpacing = 2.sp,
+    )
+    Spacer(Modifier.height(10.dp))
+}
+
+@Composable
+private fun ReaderEndMark(count: Int, syncing: Boolean) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 26.dp, bottom = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (syncing) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(13.dp),
+                    color = FavoriteLook.Accent,
+                    strokeWidth = 1.4.dp,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "正在同步原对话…",
+                    color = FavoriteLook.InkFaint,
+                    fontFamily = FavoriteLook.Sans,
+                    fontSize = 11.sp,
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+        }
+        Text(
+            text = "END OF THE CONVERSATION",
+            color = FavoriteLook.Accent.copy(alpha = 0.62f),
+            fontFamily = FavoriteLook.Mono,
+            fontSize = 8.5.sp,
+            letterSpacing = 2.sp,
+        )
+        Spacer(Modifier.height(7.dp))
+        Text(
+            text = "—  共 $count 条消息  —",
+            color = FavoriteLook.InkFaint,
+            fontFamily = FavoriteLook.Sans,
+            fontSize = 11.sp,
+            letterSpacing = 0.4.sp,
+        )
+    }
+}
+
+@Composable
+private fun LoadingConversationState(modifier: Modifier = Modifier) {
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(22.dp),
+                color = FavoriteLook.Accent,
+                strokeWidth = 1.6.dp,
+            )
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = "正在展开完整对话…",
+                color = FavoriteLook.InkSoft,
+                fontFamily = FavoriteLook.Serif,
+                fontSize = 19.sp,
+                lineHeight = 30.sp,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "把收藏那一刻的整段聊天翻出来",
+                color = FavoriteLook.InkFaint,
+                fontFamily = FavoriteLook.Sans,
+                fontSize = 11.5.sp,
+            )
+        }
+    }
+}
+
+private fun readerBodyStyle(): TextStyle = TextStyle(
+    color = FavoriteLook.Ink,
+    fontFamily = FavoriteLook.Serif,
+    fontSize = 17.sp,
+    fontWeight = FontWeight.Normal,
+    lineHeight = 29.5.sp,
+    letterSpacing = 0.1.sp,
+)
+
+private fun readerTranslationStyle(): TextStyle = TextStyle(
+    color = FavoriteLook.InkSoft,
+    fontFamily = FavoriteLook.Serif,
+    fontSize = 15.5.sp,
+    fontWeight = FontWeight.Normal,
+    lineHeight = 27.sp,
+    letterSpacing = 0.1.sp,
+)
 
 @Composable
 private fun ReaderMeta(windowName: String, date: String) {
@@ -245,17 +576,17 @@ private fun ReaderMeta(windowName: String, date: String) {
 }
 
 @Composable
-private fun ReaderTitle(title: String) {
+private fun ReaderTitle(title: String, compact: Boolean = false) {
     Text(
         text = title,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 18.dp),
+            .padding(bottom = if (compact) 0.dp else 18.dp),
         color = FavoriteLook.Ink,
         fontFamily = FavoriteLook.Serif,
-        fontSize = 29.sp,
+        fontSize = if (compact) 25.sp else 29.sp,
         fontWeight = FontWeight.SemiBold,
-        lineHeight = 40.sp,
+        lineHeight = if (compact) 36.sp else 40.sp,
         letterSpacing = 0.3.sp,
         textAlign = TextAlign.Center,
     )
