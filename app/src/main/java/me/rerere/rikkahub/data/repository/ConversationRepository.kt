@@ -7,6 +7,9 @@ import androidx.paging.PagingData
 import androidx.paging.PagingSource
 import androidx.paging.map
 import androidx.room.withTransaction
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -451,37 +454,22 @@ class ConversationRepository(
             .toSet()
 
         return database.withTransaction {
-            val nodes = mutableListOf<MessageNode>()
-            var offset = 0
-            val pageSize = 64
-            while (true) {
-                val page = try {
+            val entities = loadMessageNodePages(
+                pageSize = 64,
+                loadPage = { pageSize, offset ->
                     messageNodeDAO.getNodesOfConversationPaged(conversationId, pageSize, offset)
-                } catch (e: SQLiteBlobTooBigException) {
-                    e.printStackTrace()
-                    offset += pageSize
-                    continue
-                } catch (e: IllegalStateException) {
-                    e.printStackTrace()
-                    offset += pageSize
-                    continue
-                }
-                if (page.isEmpty()) break
-                page.forEach { entity ->
-                    val messages = JsonInstant.decodeFromString<List<UIMessage>>(entity.messages)
-                    val nodeId = Uuid.parse(entity.id)
-                    nodes.add(
-                        MessageNode(
-                            id = nodeId,
-                            messages = messages,
-                            selectIndex = entity.selectIndex,
-                            isFavorite = favoriteNodeIds.contains(nodeId)
-                        )
-                    )
-                }
-                offset += page.size
+                },
+            )
+            entities.map { entity ->
+                val messages = JsonInstant.decodeFromString<List<UIMessage>>(entity.messages)
+                val nodeId = Uuid.parse(entity.id)
+                MessageNode(
+                    id = nodeId,
+                    messages = messages,
+                    selectIndex = entity.selectIndex,
+                    isFavorite = favoriteNodeIds.contains(nodeId)
+                )
             }
-            nodes
         }
     }
 
@@ -497,6 +485,40 @@ class ConversationRepository(
         }
         messageNodeDAO.insertAll(entities)
     }
+}
+
+/**
+ * 分页读取消息节点。SQLiteBlobTooBigException 会跳过整页，但协程取消必须原样抛出：
+ * CancellationException 是 IllegalStateException 的子类，曾被吞掉后在事务内无限翻页，
+ * 导致整个数据库被卡住。
+ */
+internal suspend fun <T> loadMessageNodePages(
+    pageSize: Int,
+    loadPage: suspend (limit: Int, offset: Int) -> List<T>,
+): List<T> {
+    val result = mutableListOf<T>()
+    var offset = 0
+    while (true) {
+        currentCoroutineContext().ensureActive()
+        val page = try {
+            loadPage(pageSize, offset)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: SQLiteBlobTooBigException) {
+            e.printStackTrace()
+            offset += pageSize
+            continue
+        } catch (e: IllegalStateException) {
+            e.printStackTrace()
+            offset += pageSize
+            continue
+        }
+        currentCoroutineContext().ensureActive()
+        if (page.isEmpty()) break
+        result += page
+        offset += page.size
+    }
+    return result
 }
 
 /**
