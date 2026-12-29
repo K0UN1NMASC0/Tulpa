@@ -38,7 +38,7 @@ class MessageNodePageLoaderTest {
         var calls = 0
         try {
             runBlocking {
-                loadMessageNodePages(pageSize = 2) { _, _ ->
+                loadMessageNodePages<Int>(pageSize = 2) { _, _ ->
                     calls++
                     if (calls == 1) {
                         throw CancellationException("cancelled")
