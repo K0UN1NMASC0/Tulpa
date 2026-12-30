@@ -59,6 +59,7 @@ import me.rerere.rikkahub.data.model.BubbleColorConfig
 import me.rerere.rikkahub.data.model.BubblePreset
 import me.rerere.rikkahub.data.model.bubbleColorToHex
 import me.rerere.rikkahub.data.model.parseBubbleColorHex
+import me.rerere.rikkahub.data.model.showBubbleWings
 import me.rerere.rikkahub.data.model.toBubblePreset
 import me.rerere.rikkahub.ui.components.ai.TablerIcons
 import me.rerere.rikkahub.ui.context.LocalToaster
