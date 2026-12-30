@@ -12,11 +12,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -36,14 +38,17 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.dokar.sonner.ToastType
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.datastore.DisplaySetting
 import me.rerere.rikkahub.data.model.BubbleColorConfig
 import me.rerere.rikkahub.data.model.BubblePreset
 import me.rerere.rikkahub.ui.components.nav.BackButton
+import me.rerere.rikkahub.ui.components.ai.TablerIcons
 import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.components.ui.Select
 import me.rerere.rikkahub.ui.context.LocalNavController
+import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.utils.plus
 import org.koin.androidx.compose.koinViewModel
@@ -53,6 +58,8 @@ fun SettingPreferencesBeautifyPage(vm: SettingVM = koinViewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     var displaySetting by remember(settings) { mutableStateOf(settings.displaySetting) }
     val navController = LocalNavController.current
+    val toaster = LocalToaster.current
+    var pendingCustomPresetDelete by remember { mutableStateOf<BubblePreset?>(null) }
 
     fun updateDisplaySetting(setting: DisplaySetting) {
         displaySetting = setting
@@ -155,8 +162,10 @@ fun SettingPreferencesBeautifyPage(vm: SettingVM = koinViewModel()) {
                         headlineContent = { Text("配色预设") },
                         supportingContent = {
                             BubblePresetStrip(
-                                presets = BubbleColorConfig.PRESETS,
+                                presets = BubbleColorConfig.PRESETS + displaySetting.customBubblePresets,
                                 selectedId = displaySetting.bubbleColorConfig.presetId,
+                                customPresetIds = displaySetting.customBubblePresets.mapTo(mutableSetOf()) { it.id },
+                                onDeleteCustomPreset = { preset -> pendingCustomPresetDelete = preset },
                                 onSelect = { preset ->
                                     updateDisplaySetting(
                                         displaySetting.copy(
@@ -170,7 +179,38 @@ fun SettingPreferencesBeautifyPage(vm: SettingVM = koinViewModel()) {
                     )
                 }
             }
+
+            item {
+                BubbleDesignerSection(
+                    displaySetting = displaySetting,
+                    onDisplaySettingChange = ::updateDisplaySetting,
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                )
+            }
         }
+    }
+
+    pendingCustomPresetDelete?.let { preset ->
+        CustomBubblePresetDeleteDialog(
+            preset = preset,
+            onDismiss = { pendingCustomPresetDelete = null },
+            onConfirm = {
+                val remaining = displaySetting.customBubblePresets.filterNot { it.id == preset.id }
+                val nextConfig = if (displaySetting.bubbleColorConfig.presetId == preset.id) {
+                    displaySetting.bubbleColorConfig.copy(presetId = BubbleColorConfig.CUSTOM_PRESET_ID)
+                } else {
+                    displaySetting.bubbleColorConfig
+                }
+                updateDisplaySetting(
+                    displaySetting.copy(
+                        customBubblePresets = remaining,
+                        bubbleColorConfig = nextConfig,
+                    )
+                )
+                pendingCustomPresetDelete = null
+                toaster.show("已删除预设「${preset.name}」", type = ToastType.Success)
+            },
+        )
     }
 }
 
@@ -178,6 +218,8 @@ fun SettingPreferencesBeautifyPage(vm: SettingVM = koinViewModel()) {
 private fun BubblePresetStrip(
     presets: List<BubblePreset>,
     selectedId: String,
+    customPresetIds: Set<String> = emptySet(),
+    onDeleteCustomPreset: ((BubblePreset) -> Unit)? = null,
     onSelect: (BubblePreset) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -189,6 +231,7 @@ private fun BubblePresetStrip(
     ) {
         presets.forEach { preset ->
             val selected = preset.id == selectedId
+            val isCustom = preset.id in customPresetIds
             Column(
                 modifier = Modifier
                     .width(112.dp)
@@ -217,12 +260,31 @@ private fun BubblePresetStrip(
                         .height(18.dp)
                         .background(Color(preset.aiBubble.toInt()), RoundedCornerShape(preset.cornerRadius.dp)),
                 )
-                Text(
-                    text = preset.name,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = preset.name,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (isCustom && onDeleteCustomPreset != null) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable { onDeleteCustomPreset(preset) }
+                                .padding(2.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = TablerIcons.X,
+                                contentDescription = "删除自定义预设",
+                                modifier = Modifier.size(13.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
             }
         }
     }

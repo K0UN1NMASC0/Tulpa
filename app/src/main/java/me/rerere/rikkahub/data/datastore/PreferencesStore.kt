@@ -39,6 +39,7 @@ import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.Avatar
 import me.rerere.rikkahub.data.model.AvatarFrame
 import me.rerere.rikkahub.data.model.BubbleColorConfig
+import me.rerere.rikkahub.data.model.BubblePreset
 import me.rerere.rikkahub.data.model.InjectionPosition
 import me.rerere.rikkahub.data.model.Lorebook
 import me.rerere.rikkahub.data.model.PromptInjection
@@ -654,6 +655,8 @@ data class DisplaySetting(
     val userAvatarFrame: AvatarFrame = AvatarFrame.EMPTY,
     val assistantAvatarFrame: AvatarFrame = AvatarFrame.EMPTY,
     val bubbleColorConfig: BubbleColorConfig = BubbleColorConfig.DEFAULT,
+    /** 用户在「美化 → 气泡配色」里保存的气泡预设（只保存颜色、边框和圆角） */
+    val customBubblePresets: List<BubblePreset> = emptyList(),
     // ===== 多气泡分条（2026-12-20 重做；新字段避免沿用旧版残留的开关状态）=====
     /** 是否把助手回复按自然换行拆成多个短气泡（原文、分隔线、译文仍在同一气泡内） */
     val replyBubbleSplitEnabled: Boolean = false,

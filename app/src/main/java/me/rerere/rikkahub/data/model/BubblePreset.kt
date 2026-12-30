@@ -28,6 +28,8 @@ data class BubbleColorConfig(
 ) {
     companion object {
         val DEFAULT = BubbleColorConfig()
+        /** 当前配置是手动调整出来的（不属于任何已保存的预设）。 */
+        const val CUSTOM_PRESET_ID = "custom"
 
         /** 内置预设列表 */
         val PRESETS = listOf(
@@ -189,21 +191,11 @@ data class BubbleColorConfig(
             ),
         )
 
-        fun fromPreset(preset: BubblePreset): BubbleColorConfig {
-            return BubbleColorConfig(
-                presetId = preset.id,
-                userBubbleColor = preset.userBubble,
-                aiBubbleColor = preset.aiBubble,
-                userTextColor = preset.userText,
-                aiTextColor = preset.aiText,
-                borderColor = preset.border,
-                cornerRadius = preset.cornerRadius,
-                enabled = true,
-            )
-        }
+        fun fromPreset(preset: BubblePreset): BubbleColorConfig = preset.toBubbleColorConfig()
     }
 }
 
+@Serializable
 data class BubblePreset(
     val id: String,
     val name: String,
@@ -214,6 +206,43 @@ data class BubblePreset(
     val border: Long,
     val cornerRadius: Int = 16,
 )
+
+fun BubblePreset.toBubbleColorConfig(): BubbleColorConfig = BubbleColorConfig(
+    presetId = id,
+    userBubbleColor = userBubble,
+    aiBubbleColor = aiBubble,
+    userTextColor = userText,
+    aiTextColor = aiText,
+    borderColor = border,
+    cornerRadius = cornerRadius,
+    enabled = true,
+)
+
+/** 把当前气泡配置存成可命名的预设（只保存配色与圆角）。 */
+fun BubbleColorConfig.toBubblePreset(id: String, name: String): BubblePreset = BubblePreset(
+    id = id,
+    name = name,
+    userBubble = userBubbleColor,
+    aiBubble = aiBubbleColor,
+    userText = userTextColor,
+    aiText = aiTextColor,
+    border = borderColor,
+    cornerRadius = cornerRadius,
+)
+
+private val BUBBLE_HEX_COLOR = Regex("^#?[0-9a-fA-F]{6}$")
+
+/** 把 ARGB 色值显示为 #RRGGBB；气泡颜色编辑器不使用 alpha（透明度由显示设置单独控制）。 */
+fun bubbleColorToHex(color: Long): String =
+    "#" + (color.toInt() and 0xFFFFFF).toString(16).uppercase().padStart(6, '0')
+
+/** 解析 6 位 RGB 色号，返回不透明的 ARGB Long；格式不对时返回 null。 */
+fun parseBubbleColorHex(input: String): Long? {
+    val value = input.trim()
+    if (!BUBBLE_HEX_COLOR.matches(value)) return null
+    val rgb = value.removePrefix("#").toLong(16)
+    return 0xFF000000L or rgb
+}
 
 /** 气泡角落的小翅膀只属于最初默认的 Tulpa Pink 预设。 */
 val BubbleColorConfig.showBubbleWings: Boolean
