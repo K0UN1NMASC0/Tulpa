@@ -583,7 +583,7 @@ private fun ChatPageContent(
         }
     }
     if (vm.offlineMode) {
-        OfflineMeetTheme { pageContent() }
+        OfflineMeetTheme(setting) { pageContent() }
     } else if (previewMode) {
         PreviewDarkTheme(setting) { pageContent() }
     } else {

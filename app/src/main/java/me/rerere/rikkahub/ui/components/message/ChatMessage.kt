@@ -127,11 +127,11 @@ import kotlin.time.Duration.Companion.milliseconds
 import androidx.compose.foundation.BorderStroke
 import coil3.compose.AsyncImage
 import me.rerere.rikkahub.data.model.QuickMessage
+import me.rerere.rikkahub.data.model.showBubbleWings
 import androidx.compose.ui.layout.ContentScale
 import me.rerere.rikkahub.utils.VoiceBlockUtils
 import me.rerere.rikkahub.data.voice.VoiceCacheManager
 import me.rerere.rikkahub.ui.pages.chat.LocalOfflineChat
-import me.rerere.rikkahub.ui.pages.chat.OfflineChatPalette
 
 @Composable
 fun ChatMessage(
@@ -446,6 +446,7 @@ private fun MessagePartsBlock(
                 when (val part = block.part) {
                     is UIMessagePart.Text -> {
                         val bubbleConfig = settings.displaySetting.bubbleColorConfig
+                        val wingEnabled = !offlineChat && bubbleConfig.showBubbleWings
                         val cornerRadius = if (offlineChat) {
                             22.dp
                         } else if (bubbleConfig.enabled) {
@@ -461,35 +462,35 @@ private fun MessagePartsBlock(
                         )
                         val bubbleAlpha = if (offlineChat) 0.95f else settings.displaySetting.bubbleOpacity
                         val userBubbleColor = if (offlineChat) {
-                            OfflineChatPalette.userBubble.copy(alpha = bubbleAlpha)
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = bubbleAlpha)
                         } else if (bubbleConfig.enabled) {
                             Color(bubbleConfig.userBubbleColor.toInt()).copy(alpha = settings.displaySetting.bubbleOpacity)
                         } else {
                             MaterialTheme.colorScheme.primaryContainer.copy(alpha = settings.displaySetting.bubbleOpacity)
                         }
                         val aiBubbleColor = if (offlineChat) {
-                            OfflineChatPalette.aiBubble.copy(alpha = bubbleAlpha)
+                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = bubbleAlpha)
                         } else if (bubbleConfig.enabled) {
                             Color(bubbleConfig.aiBubbleColor.toInt()).copy(alpha = settings.displaySetting.bubbleOpacity)
                         } else {
                             MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = settings.displaySetting.bubbleOpacity)
                         }
                         val userTextStyle = if (offlineChat) {
-                            LocalTextStyle.current.copy(color = OfflineChatPalette.userText)
+                            LocalTextStyle.current.copy(color = MaterialTheme.colorScheme.onPrimaryContainer)
                         } else if (bubbleConfig.enabled) {
                             LocalTextStyle.current.copy(color = Color(bubbleConfig.userTextColor.toInt()))
                         } else {
                             LocalTextStyle.current
                         }
                         val aiTextStyle = if (offlineChat) {
-                            LocalTextStyle.current.copy(color = OfflineChatPalette.aiText)
+                            LocalTextStyle.current.copy(color = MaterialTheme.colorScheme.onSurface)
                         } else if (bubbleConfig.enabled) {
                             LocalTextStyle.current.copy(color = Color(bubbleConfig.aiTextColor.toInt()))
                         } else {
                             LocalTextStyle.current
                         }
                         val bubbleBorder = if (offlineChat) {
-                            BorderStroke(1.dp, OfflineChatPalette.border)
+                            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         } else if (bubbleConfig.enabled && bubbleConfig.borderColor != 0L) {
                             BorderStroke(1.dp, Color(bubbleConfig.borderColor.toInt()))
                         } else {
@@ -509,7 +510,7 @@ private fun MessagePartsBlock(
                                         alignment = Alignment.TopEnd,
                                         // 28dp 小翅膀贴在右上角：比上一版向内 8dp、上移 8dp，翼尖仍不挡住气泡文字。
                                         xOffset = 8.dp,
-                                        enabled = !offlineChat,
+                                        enabled = wingEnabled,
                                     ) {
                                     Surface(
                                         modifier = Modifier
@@ -620,6 +621,7 @@ private fun MessagePartsBlock(
                                                     bubbleColor = aiBubbleColor,
                                                     bubbleBorder = bubbleBorder,
                                                     textStyle = aiTextStyle,
+                                                    showWing = wingEnabled,
                                                     assistant = assistant,
                                                     quickMessages = settings.quickMessages,
                                                     handleClickCitation = handleClickCitation,
@@ -638,7 +640,7 @@ private fun MessagePartsBlock(
                                     // Use same color as AI bubble but with bubbleOpacity for background
                                     val voiceBubbleColor = aiBubbleColor
                                     val voiceTextColor = if (offlineChat) {
-                                        OfflineChatPalette.aiText
+                                        MaterialTheme.colorScheme.onSurface
                                     } else if (bubbleConfig.enabled) {
                                         Color(bubbleConfig.aiTextColor.toInt())
                                     } else {
@@ -907,6 +909,7 @@ private fun BubbleWithWing(
 private fun RenderAiTextSegment(
     text: String,
     showBubble: Boolean,
+    showWing: Boolean,
     bubbleShape: Shape,
     bubbleColor: Color,
     bubbleBorder: BorderStroke?,
@@ -992,7 +995,7 @@ private fun RenderAiTextSegment(
             alignment = Alignment.TopStart,
             // 28dp 小翅膀贴在左上角：比上一版向内 8dp、上移 8dp，翼尖仍不挡住气泡文字。
             xOffset = (-8).dp,
-            enabled = !LocalOfflineChat.current,
+            enabled = showWing,
         ) {
             Surface(
                 modifier = Modifier.animateContentSize(),

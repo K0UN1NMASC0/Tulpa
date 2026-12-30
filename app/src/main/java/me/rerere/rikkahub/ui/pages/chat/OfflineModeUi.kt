@@ -3,13 +3,13 @@ package me.rerere.rikkahub.ui.pages.chat
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.os.Build
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -18,19 +18,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -42,79 +41,66 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import coil3.compose.AsyncImage
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
+import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.model.Assistant
-import me.rerere.rikkahub.data.model.Avatar
 import me.rerere.rikkahub.service.OfflineWeather
+import me.rerere.rikkahub.ui.components.ai.TablerIcons
+import me.rerere.rikkahub.ui.hooks.rememberAmoledDarkMode
 import me.rerere.rikkahub.ui.theme.LocalExtendColors
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
 import me.rerere.rikkahub.ui.theme.darkExtendColors
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.util.Locale
+import me.rerere.rikkahub.ui.theme.findPresetTheme
+import me.rerere.rikkahub.ui.theme.findThemeById
 import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
 /** 线下见面页是否正在展示：聊天组件据此切换成暗色的沉浸式气泡。 */
 val LocalOfflineChat = staticCompositionLocalOf { false }
 
-/** 线下见面的独立配色：暮色紫 + 玫瑰粉，不跟线上亮色主题走。 */
-val OfflineMeetColorScheme = darkColorScheme(
-    primary = Color(0xFFFFB1D3),
-    onPrimary = Color(0xFF53203A),
-    primaryContainer = Color(0xFF54243D),
-    onPrimaryContainer = Color(0xFFFFD9E7),
-    inversePrimary = Color(0xFF8D4F6C),
-    secondary = Color(0xFFE3B8FF),
-    onSecondary = Color(0xFF3E2453),
-    secondaryContainer = Color(0xFF3A2748),
-    onSecondaryContainer = Color(0xFFF2DDFF),
-    tertiary = Color(0xFFFFD29D),
-    onTertiary = Color(0xFF482A05),
-    tertiaryContainer = Color(0xFF49311A),
-    onTertiaryContainer = Color(0xFFFFE2BF),
-    background = Color(0xFF110D19),
-    onBackground = Color(0xFFF8EEF5),
-    surface = Color(0xFF150F1E),
-    onSurface = Color(0xFFF8EEF5),
-    surfaceVariant = Color(0xFF30263C),
-    onSurfaceVariant = Color(0xFFD3C5DC),
-    surfaceTint = Color(0xFFFFB1D3),
-    inverseSurface = Color(0xFFF8EEF5),
-    inverseOnSurface = Color(0xFF312A38),
-    outline = Color(0xFF9A8DA5),
-    outlineVariant = Color(0xFF4A3F56),
-    surfaceBright = Color(0xFF30263C),
-    surfaceDim = Color(0xFF150F1E),
-    surfaceContainerLowest = Color(0xFF0C0812),
-    surfaceContainerLow = Color(0xFF1A1323),
-    surfaceContainer = Color(0xFF20172B),
-    surfaceContainerHigh = Color(0xFF2B2037),
-    surfaceContainerHighest = Color(0xFF372A43),
-)
-
-/** 把线下见面页的组件树切到独立的暮色暗色主题（不污染线上界面）。 */
+/** 把线下见面页的组件树切到当前主题的暗色版本（不污染线上界面）。 */
 @Composable
-fun OfflineMeetTheme(content: @Composable () -> Unit) {
+fun OfflineMeetTheme(
+    setting: Settings,
+    content: @Composable () -> Unit,
+) {
+    val context = LocalContext.current
+    val amoledDarkMode by rememberAmoledDarkMode()
+    val colorScheme = remember(
+        setting.themeId,
+        setting.customThemes,
+        setting.dynamicColor,
+        amoledDarkMode,
+    ) {
+        val darkScheme = when {
+            setting.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+                dynamicDarkColorScheme(context)
+            else -> {
+                val theme = findThemeById(setting.themeId, setting.customThemes)
+                    ?: findPresetTheme(setting.themeId)
+                theme.getColorScheme(dark = true)
+            }
+        }
+        if (amoledDarkMode) {
+            darkScheme.copy(background = Color(0xFF000000), surface = Color(0xFF000000))
+        } else {
+            darkScheme
+        }
+    }
     val extendColors = remember { darkExtendColors() }
     CompositionLocalProvider(
         LocalDarkMode provides true,
@@ -122,22 +108,14 @@ fun OfflineMeetTheme(content: @Composable () -> Unit) {
         LocalOfflineChat provides true,
     ) {
         MaterialTheme(
-            colorScheme = OfflineMeetColorScheme,
+            colorScheme = colorScheme,
             content = content,
         )
     }
 }
 
-object OfflineChatPalette {
-    val userBubble = Color(0xFF61354D)
-    val aiBubble = Color(0xFF2C2238)
-    val userText = Color(0xFFFFF0F6)
-    val aiText = Color(0xFFFFF3F7)
-    val border = Color(0xAA8E6881)
-}
-
 /**
- * 线下见面页的布景：暮色渐变、可选的独立背景图、月光与雪 / 雨粒子。
+ * 线下见面页的布景：当前主题暗色渐变、可选的独立背景图、星点与雪 / 雨粒子。
  */
 @Composable
 fun OfflineModeBackground(
@@ -146,6 +124,7 @@ fun OfflineModeBackground(
     modifier: Modifier = Modifier,
 ) {
     val weather = OfflineWeather.fromRaw(assistant?.offlineWeather)
+    val colors = MaterialTheme.colorScheme
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -157,10 +136,10 @@ fun OfflineModeBackground(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            Color(0xFF100C1B),
-                            Color(0xFF21152B),
-                            Color(0xFF302039),
-                            Color(0xFF2B1A30),
+                            colors.background,
+                            colors.surfaceContainerLow,
+                            colors.surfaceContainer,
+                            colors.surface,
                         )
                     )
                 )
@@ -180,36 +159,24 @@ fun OfflineModeBackground(
         } else {
             OfflineAmbientGlow()
         }
-        // 统一压暗，保证夜色氛围和气泡/输入框的对比度。
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color(0xA60B0713),
-                            Color(0x5C0B0713),
-                            Color(0x990B0713),
-                        )
-                    )
-                )
-        )
         if (!ambient.isNullOrBlank()) {
             OfflineAmbientGlow(dim = 0.55f)
         }
-        OfflineMoon()
+        OfflineStars()
         OfflineWeatherLayer(weather = weather, modifier = Modifier.fillMaxSize())
     }
 }
 
 @Composable
 private fun OfflineAmbientGlow(dim: Float = 1f) {
+    val primary = MaterialTheme.colorScheme.primary
+    val tertiary = MaterialTheme.colorScheme.tertiary
     Canvas(modifier = Modifier.fillMaxSize()) {
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    Color(0xFFE78AB6).copy(alpha = 0.26f * dim),
-                    Color(0x00E78AB6),
+                    primary.copy(alpha = 0.26f * dim),
+                    primary.copy(alpha = 0f),
                 ),
                 center = Offset(size.width * 0.82f, size.height * 0.12f),
                 radius = size.width * 0.72f,
@@ -220,8 +187,8 @@ private fun OfflineAmbientGlow(dim: Float = 1f) {
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    Color(0xFF7D82E8).copy(alpha = 0.18f * dim),
-                    Color(0x007D82E8),
+                    tertiary.copy(alpha = 0.18f * dim),
+                    tertiary.copy(alpha = 0f),
                 ),
                 center = Offset(size.width * 0.08f, size.height * 0.72f),
                 radius = size.width * 0.85f,
@@ -233,7 +200,7 @@ private fun OfflineAmbientGlow(dim: Float = 1f) {
 }
 
 @Composable
-private fun OfflineMoon() {
+private fun OfflineStars() {
     val dots = remember {
         val random = Random(29)
         List(38) {
@@ -250,30 +217,6 @@ private fun OfflineMoon() {
                 )
             }
         }
-        val center = Offset(size.width * 0.84f, size.height * 0.105f)
-        val radius = 24.dp.toPx()
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    Color(0xFFFFE7C2).copy(alpha = 0.30f),
-                    Color(0x00FFE7C2),
-                ),
-                center = center,
-                radius = radius * 4.2f,
-            ),
-            center = center,
-            radius = radius * 4.2f,
-        )
-        drawCircle(
-            color = Color(0xFFFFF1D6).copy(alpha = 0.72f),
-            radius = radius,
-            center = center,
-        )
-        drawCircle(
-            color = Color(0xFF1C1228).copy(alpha = 0.88f),
-            radius = radius * 0.88f,
-            center = Offset(center.x + radius * 0.45f, center.y - radius * 0.22f),
-        )
     }
 }
 
@@ -362,7 +305,7 @@ fun OfflineModeHeader(
 ) {
     val weather = OfflineWeather.fromRaw(assistant.offlineWeather)
     var weatherMenuExpanded by remember { mutableStateOf(false) }
-    val today = remember { LocalDate.now().format(DateTimeFormatter.ofPattern("M月d日 EEEE", Locale.CHINA)) }
+    val colors = MaterialTheme.colorScheme
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -371,23 +314,23 @@ fun OfflineModeHeader(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Surface(
-                color = Color(0x26FFB1D3),
-                contentColor = Color(0xFFFFE4EF),
+                color = colors.primary.copy(alpha = 0.20f),
+                contentColor = colors.onPrimaryContainer,
                 shape = RoundedCornerShape(50),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFFFFA5CB))
+                    Icon(
+                        imageVector = TablerIcons.Heart,
+                        contentDescription = null,
+                        tint = colors.primary,
+                        modifier = Modifier.size(15.dp),
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = "线下见面中",
+                        text = "卧室",
                         fontSize = 12.sp,
                         letterSpacing = 0.5.sp,
                         fontWeight = FontWeight.Medium,
@@ -398,28 +341,34 @@ fun OfflineModeHeader(
             Box {
                 Surface(
                     onClick = { weatherMenuExpanded = true },
-                    color = Color(0x24FFFFFF),
-                    contentColor = Color(0xFFF8EEF5),
+                    color = colors.surface.copy(alpha = 0.55f),
+                    contentColor = colors.onSurface,
                     shape = RoundedCornerShape(50),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(weather.symbol, fontSize = 13.sp)
+                        OfflineWeatherGlyph(weather)
                         Spacer(Modifier.width(4.dp))
                         Text(weather.label, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                        Text("  ▾", fontSize = 11.sp, color = Color(0xFFCDBFD7))
+                        Text("  ▾", fontSize = 11.sp, color = colors.onSurfaceVariant)
                     }
                 }
                 DropdownMenu(
                     expanded = weatherMenuExpanded,
                     onDismissRequest = { weatherMenuExpanded = false },
-                    containerColor = Color(0xFF2D2138),
+                    containerColor = colors.surfaceContainerHigh,
                 ) {
                     OfflineWeather.entries.forEach { option ->
                         DropdownMenuItem(
-                            text = { Text("${option.symbol}  ${option.label}") },
+                            text = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    OfflineWeatherGlyph(option)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(option.label)
+                                }
+                            },
                             onClick = {
                                 weatherMenuExpanded = false
                                 onWeatherChange(option)
@@ -431,8 +380,8 @@ fun OfflineModeHeader(
             Spacer(Modifier.width(8.dp))
             Surface(
                 onClick = onExit,
-                color = Color(0x36FFFFFF),
-                contentColor = Color(0xFFFFF0F7),
+                color = colors.primary.copy(alpha = 0.20f),
+                contentColor = colors.onPrimaryContainer,
                 shape = RoundedCornerShape(50),
             ) {
                 Text(
@@ -443,66 +392,18 @@ fun OfflineModeHeader(
                 )
             }
         }
-        Spacer(Modifier.height(14.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OfflineMeetAvatar(assistant = assistant)
-            Spacer(Modifier.width(13.dp))
-            Column {
-                Text(
-                    text = "${assistant.name.ifBlank { "KK" }} · 就在身边",
-                    fontFamily = FontFamily.Serif,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFFFFF3F8),
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = "$today · 今天这一页，只写我们",
-                    fontSize = 12.sp,
-                    color = Color(0xFFD9CADF),
-                )
-            }
-        }
-        Spacer(Modifier.height(8.dp))
     }
 }
 
-private val OfflineWeather.symbol: String
-    get() = when (this) {
-        OfflineWeather.Snow -> "❄"
-        OfflineWeather.Rain -> "☂"
-    }
-
 @Composable
-private fun OfflineMeetAvatar(assistant: Assistant) {
-    Surface(
-        modifier = Modifier.size(60.dp),
-        shape = CircleShape,
-        color = Color(0xFF3B243C),
-        border = BorderStroke(1.5.dp, Color(0x77FFE4F0)),
-        tonalElevation = 0.dp,
-    ) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            when (val avatar = assistant.avatar) {
-                is Avatar.Image -> AsyncImage(
-                    model = avatar.url,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                is Avatar.Emoji -> Text(
-                    text = avatar.content,
-                    fontSize = 30.sp,
-                    textAlign = TextAlign.Center,
-                )
-                Avatar.Dummy -> Text(
-                    text = assistant.name.ifBlank { "K" }.take(1),
-                    fontSize = 25.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFFFFE8F1),
-                )
-            }
-        }
+private fun OfflineWeatherGlyph(weather: OfflineWeather) {
+    when (weather) {
+        OfflineWeather.Snow -> Icon(
+            imageVector = TablerIcons.Snowflake,
+            contentDescription = null,
+            modifier = Modifier.size(15.dp),
+        )
+        OfflineWeather.Rain -> Text("☂", fontSize = 13.sp)
     }
 }
 

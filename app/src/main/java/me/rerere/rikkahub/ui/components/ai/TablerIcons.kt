@@ -66,6 +66,29 @@ object TablerIcons {
         "M19 11h2m-1 -1v2",
     )
 
+    /** 线下见面状态（Tabler: heart） */
+    val Heart: ImageVector = build(
+        "tabler-heart",
+        "M19.5 12.572l-7.5 7.428l-7.5 -7.428a5 5 0 1 1 7.5 -6.566a5 5 0 1 1 7.5 6.572",
+    )
+
+    /** 下雪天气（Tabler: snowflake） */
+    val Snowflake: ImageVector = build(
+        "tabler-snowflake",
+        "M10 4l2 1l2 -1",
+        "M12 2v6.5l3 1.72",
+        "M17.928 6.268l.134 2.232l1.866 1.232",
+        "M20.66 7l-5.629 3.25l.01 3.458",
+        "M19.928 14.268l-1.866 1.232l-.134 2.232",
+        "M20.66 17l-5.629 -3.25l-2.99 1.738",
+        "M14 20l-2 -1l-2 1",
+        "M12 22v-6.5l-3 -1.72",
+        "M6.072 17.732l-.134 -2.232l-1.866 -1.232",
+        "M3.34 17l5.629 -3.25l-.01 -3.458",
+        "M4.072 9.732l1.866 -1.232l.134 -2.232",
+        "M3.34 7l5.629 3.25l2.99 -1.738",
+    )
+
     /** 生理期记录（Tabler: calendar-heart） */
     val CalendarHeart: ImageVector = build(
         "tabler-calendar-heart",

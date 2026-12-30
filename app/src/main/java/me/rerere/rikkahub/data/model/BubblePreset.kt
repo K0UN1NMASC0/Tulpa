@@ -214,3 +214,7 @@ data class BubblePreset(
     val border: Long,
     val cornerRadius: Int = 16,
 )
+
+/** 气泡角落的小翅膀只属于最初默认的 Tulpa Pink 预设。 */
+val BubbleColorConfig.showBubbleWings: Boolean
+    get() = enabled && presetId == "tulpa_pink"
