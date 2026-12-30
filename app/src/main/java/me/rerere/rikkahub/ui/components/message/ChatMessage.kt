@@ -97,6 +97,7 @@ import me.rerere.hugeicons.stroke.MusicNote03
 import me.rerere.hugeicons.stroke.Video01
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
+import me.rerere.rikkahub.data.datastore.normalizedReplyBubbleSpacing
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.AssistantAffectScope
 import me.rerere.rikkahub.data.model.MessageNode
@@ -601,7 +602,11 @@ private fun MessagePartsBlock(
                                     )
 
                                 // 每个分条气泡各自渲染、各自回弹；语音块排在它们下面
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(
+                                        settings.displaySetting.normalizedReplyBubbleSpacing().dp
+                                    )
+                                ) {
                                     bubbleSegments.forEachIndexed { segmentIndex, segment ->
                                         val bubbleKey = block.index * 1000 + segmentIndex
                                         BubblePopIn(

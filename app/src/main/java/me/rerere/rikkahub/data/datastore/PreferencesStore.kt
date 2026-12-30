@@ -659,6 +659,20 @@ data class DisplaySetting(
     val replyBubbleSplitEnabled: Boolean = false,
     /** 开关最近一次被打开的时刻（epoch millis）；早于它的历史消息不分条，0 表示从未开启 */
     val replyBubbleSplitSinceMs: Long = 0L,
+    /** 多气泡分条时，相邻气泡之间的垂直间距（dp） */
+    val replyBubbleSpacing: Int = DEFAULT_REPLY_BUBBLE_SPACING_DP,
+) {
+    companion object {
+        const val MIN_REPLY_BUBBLE_SPACING_DP = 0
+        const val MAX_REPLY_BUBBLE_SPACING_DP = 24
+        const val DEFAULT_REPLY_BUBBLE_SPACING_DP = 4
+    }
+}
+
+/** 把设置值限制在滑杆范围内，避免旧数据/异常值生成负数间距。 */
+fun DisplaySetting.normalizedReplyBubbleSpacing(): Int = replyBubbleSpacing.coerceIn(
+    DisplaySetting.MIN_REPLY_BUBBLE_SPACING_DP,
+    DisplaySetting.MAX_REPLY_BUBBLE_SPACING_DP,
 )
 
 @Serializable

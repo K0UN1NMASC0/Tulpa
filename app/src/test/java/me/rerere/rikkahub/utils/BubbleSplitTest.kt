@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.utils
 
+import me.rerere.rikkahub.data.datastore.DisplaySetting
+import me.rerere.rikkahub.data.datastore.normalizedReplyBubbleSpacing
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -279,5 +281,17 @@ class BubbleSplitTest {
     @Test
     fun `unknown message timestamp is not eligible`() {
         assertFalse(BubbleSplit.isEligible(0L, 1_000L))
+    }
+
+    @Test
+    fun `bubble spacing defaults to the previous four dp gap`() {
+        assertEquals(4, DisplaySetting().normalizedReplyBubbleSpacing())
+    }
+
+    @Test
+    fun `bubble spacing is clamped to the supported adjustment range`() {
+        assertEquals(0, DisplaySetting(replyBubbleSpacing = -3).normalizedReplyBubbleSpacing())
+        assertEquals(4, DisplaySetting(replyBubbleSpacing = 4).normalizedReplyBubbleSpacing())
+        assertEquals(24, DisplaySetting(replyBubbleSpacing = 99).normalizedReplyBubbleSpacing())
     }
 }
