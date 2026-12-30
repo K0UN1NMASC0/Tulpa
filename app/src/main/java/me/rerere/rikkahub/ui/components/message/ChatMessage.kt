@@ -282,8 +282,8 @@ fun ChatMessage(
                         showActionsMenu = false
                         showActionsSheet = true
                     },
-                    onTranslate = onTranslate,
-                    onClearTranslation = onClearTranslation
+                    isFavorite = isFavorite,
+                    onToggleFavorite = onToggleFavorite,
                 )
             }
         }

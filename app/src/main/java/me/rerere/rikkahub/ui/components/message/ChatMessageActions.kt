@@ -51,7 +51,6 @@ import me.rerere.hugeicons.stroke.Refresh03
 import me.rerere.hugeicons.stroke.Share04
 import me.rerere.hugeicons.stroke.StopCircle
 import me.rerere.hugeicons.stroke.TextSelection
-import me.rerere.hugeicons.stroke.Translate
 import me.rerere.hugeicons.stroke.VolumeHigh
 import me.rerere.hugeicons.stroke.WebDesign01
 import me.rerere.rikkahub.R
@@ -64,7 +63,6 @@ import me.rerere.rikkahub.utils.extractQuotedContentAsText
 import me.rerere.rikkahub.utils.removeBracketedContent
 import me.rerere.rikkahub.utils.toLocalString
 import me.rerere.rikkahub.utils.toMessageTimeString
-import java.util.Locale
 
 @Composable
 fun ColumnScope.ChatMessageActionButtons(
@@ -74,13 +72,12 @@ fun ColumnScope.ChatMessageActionButtons(
     onRegenerate: () -> Unit,
     onOpenActionSheet: () -> Unit,
     onEdit: (() -> Unit)? = null,
-    onTranslate: ((UIMessage, Locale) -> Unit)? = null,
-    onClearTranslation: (UIMessage) -> Unit = {},
+    isFavorite: Boolean = false,
+    onToggleFavorite: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val settings = LocalSettings.current
     var isPendingDelete by remember { mutableStateOf(false) }
-    var showTranslateDialog by remember { mutableStateOf(false) }
     var showRegenerateConfirm by remember { mutableStateOf(false) }
 
     LaunchedEffect(isPendingDelete) {
@@ -186,22 +183,26 @@ fun ColumnScope.ChatMessageActionButtons(
                     tint = if (isAvailable) actionIconColor else actionIconColor.copy(alpha = 0.38f)
                 )
 
-                if (onTranslate != null) {
-                    Icon(
-                        imageVector = HugeIcons.Translate,
-                        contentDescription = stringResource(R.string.translate),
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = LocalIndication.current,
-                                onClick = { showTranslateDialog = true }
-                            )
-                            .padding(8.dp)
-                            .size(16.dp),
-                        tint = actionIconColor
-                    )
-                }
+            }
+
+            if (onToggleFavorite != null) {
+                Icon(
+                    imageVector = HugeIcons.FavouriteCircle,
+                    contentDescription = stringResource(
+                        if (isFavorite) R.string.chat_message_remove_favorite
+                        else R.string.chat_message_add_favorite
+                    ),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = LocalIndication.current,
+                            onClick = onToggleFavorite
+                        )
+                        .padding(8.dp)
+                        .size(16.dp),
+                    tint = if (isFavorite) MaterialTheme.colorScheme.primary else actionIconColor
+                )
             }
 
             Icon(
@@ -221,23 +222,6 @@ fun ColumnScope.ChatMessageActionButtons(
                 tint = actionIconColor
             )
         }
-    }
-
-    // Translation dialog
-    if (showTranslateDialog && onTranslate != null) {
-        LanguageSelectionDialog(
-            onLanguageSelected = { language ->
-                showTranslateDialog = false
-                onTranslate(message, language)
-            },
-            onClearTranslation = {
-                showTranslateDialog = false
-                onClearTranslation(message)
-            },
-            onDismissRequest = {
-                showTranslateDialog = false
-            },
-        )
     }
 
     // Regenerate confirmation dialog
