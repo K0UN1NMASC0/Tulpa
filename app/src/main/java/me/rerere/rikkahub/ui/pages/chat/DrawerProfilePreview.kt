@@ -296,7 +296,6 @@ private fun DrawerStickerLayer(
 
     Box(
         modifier = Modifier
-            .align(Alignment.TopStart)
             .offset(x = left, y = top)
             .width(w)
             .height(h)
