@@ -79,6 +79,9 @@ class DrawerAppearanceTest {
             backgroundColor = 0xFFF4D9E3,
             textColor = 0xFF3B2A31,
             borderColor = 0xFFFFD0DF,
+            darkBackgroundColor = 0xFF241722,
+            darkTextColor = 0xFFF7E6EE,
+            darkBorderColor = 0x47F0B2C8,
             borderWidthDp = 2.5f,
             cornerRadiusDp = 30f,
             opacity = 0.82f,
@@ -99,6 +102,18 @@ class DrawerAppearanceTest {
 
         val restored = JsonInstant.decodeFromString<DrawerAppearancePreset>(JsonInstant.encodeToString(preset))
         assertEquals(preset, restored)
+        assertEquals(0xFF241722, restored.appearance.darkBackgroundColor)
+        assertEquals(0xFFF7E6EE, restored.appearance.darkTextColor)
+        assertEquals(0x47F0B2C8, restored.appearance.darkBorderColor)
         assertTrue(JsonInstant.encodeToString(appearance).contains("sticker_1"))
+    }
+
+    @Test
+    fun legacyAppearanceJsonDefaultsToNoCustomBedroomColors() {
+        val legacy = """{"backgroundImage":"","borderWidthDp":0.0,"cornerRadiusDp":22.0,"opacity":1.0,"presetId":"drawer_default"}"""
+        val restored = JsonInstant.decodeFromString<DrawerAppearance>(legacy)
+        assertEquals(null, restored.darkBackgroundColor)
+        assertEquals(null, restored.darkTextColor)
+        assertEquals(null, restored.darkBorderColor)
     }
 }

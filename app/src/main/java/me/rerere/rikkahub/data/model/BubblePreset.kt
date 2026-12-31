@@ -246,7 +246,7 @@ data class BubbleStickerConfig(
 
     companion object {
         const val BASE_SIZE_DP = 28f
-        const val MIN_SCALE = 0.5f
+        const val MIN_SCALE = 0.4f
         const val MAX_SCALE = 2.5f
         const val MIN_FRACTION = 0f
         const val MAX_FRACTION = 1f

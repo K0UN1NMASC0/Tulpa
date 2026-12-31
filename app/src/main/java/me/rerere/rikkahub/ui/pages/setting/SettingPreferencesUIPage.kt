@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.setting
 
+import me.rerere.rikkahub.ui.context.showMood
+
 import android.content.Context
 import android.graphics.Typeface
 import android.net.Uri
@@ -96,9 +98,9 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
                         chatCustomFontName = importedFont.displayName,
                     )
                 )
-                toaster.show(importSuccessMsg, type = ToastType.Success)
+                toaster.showMood(importSuccessMsg, type = ToastType.Success)
             }.onFailure { error ->
-                toaster.show(importFailedMsg.format(error.message.orEmpty()), type = ToastType.Error)
+                toaster.showMood(importFailedMsg.format(error.message.orEmpty()), type = ToastType.Error)
             }
         }
     }

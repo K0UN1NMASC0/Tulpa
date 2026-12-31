@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.setting
 
+import me.rerere.rikkahub.ui.context.showMood
+
 import android.content.Intent
 import android.os.Build
 
@@ -124,7 +126,7 @@ fun SettingWebPage() {
 
     fun copyUrl(url: String) {
         clipboardManager.setText(AnnotatedString(url))
-        toaster.show(copiedText)
+        toaster.showMood(copiedText)
     }
 
     Scaffold(

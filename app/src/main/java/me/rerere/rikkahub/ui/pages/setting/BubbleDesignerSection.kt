@@ -1,7 +1,8 @@
 package me.rerere.rikkahub.ui.pages.setting
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import me.rerere.rikkahub.ui.context.showMood
+import me.rerere.rikkahub.ui.context.withUiMood
+
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -62,10 +63,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dokar.sonner.ToastType
+import me.rerere.ai.core.MessageRole
+import me.rerere.ai.ui.UIMessage
+import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.datastore.DisplaySetting
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.getCurrentAssistant
+import me.rerere.rikkahub.data.datastore.getCurrentChatModel
 import me.rerere.rikkahub.data.model.BubbleColorConfig
 import me.rerere.rikkahub.data.model.BubblePreset
 import me.rerere.rikkahub.data.model.BubbleSide
@@ -82,7 +87,10 @@ import me.rerere.rikkahub.data.model.toBubblePreset
 import me.rerere.rikkahub.data.model.withBorderColor
 import me.rerere.rikkahub.data.model.withSticker
 import me.rerere.rikkahub.ui.components.ai.TablerIcons
+import me.rerere.rikkahub.ui.components.message.ChatMessageAssistantAvatar
+import me.rerere.rikkahub.ui.components.message.ChatMessageUserAvatar
 import me.rerere.rikkahub.ui.components.message.EditableBubbleStickerFrame
+import me.rerere.rikkahub.ui.components.ui.rememberGalleryImagePicker
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.pages.chat.AssistantBackground
 import me.rerere.rikkahub.utils.BubbleStickerStorage
@@ -124,8 +132,6 @@ private val bubbleSwatches = listOf(
     0xFFFFF6D8L, 0xFFFFE7B4L, 0xFFF6D5FFL, 0xFFE8DEFFL, 0xFFD4F5E9L, 0xFFDCEEFBL,
     0xFFB7C7E1L, 0xFF9BAEC8L, 0xFF4A5568L, 0xFF2D2D2DL, 0xFF1A1A1AL, 0xFF000000L,
 )
-
-private val STICKER_MIME_TYPES = arrayOf("image/png", "image/jpeg", "image/webp", "image/gif")
 
 /**
  * 「美化 → 气泡配色」预设条下面的原生编辑器。
@@ -173,7 +179,7 @@ internal fun BubbleDesignerSection(
         updateBubbleStyle { it.withSticker(side, sticker) }
     }
 
-    val stickerPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val launchStickerPicker = rememberGalleryImagePicker { uri ->
         val side = pendingImportSide
         pendingImportSide = null
         if (uri != null && side != null) {
@@ -185,10 +191,10 @@ internal fun BubbleDesignerSection(
                             config.stickerFor(side).copy(imagePath = result.imagePath, enabled = true),
                         )
                         selectedSide = side
-                        toaster.show("贴纸已更新", type = ToastType.Success)
+                        toaster.showMood("贴纸已更新", type = ToastType.Success)
                     }
                     is StickerImportResult.Failure -> {
-                        toaster.show(result.message, type = ToastType.Error)
+                        toaster.showMood(result.message, type = ToastType.Error)
                     }
                 }
             }
@@ -255,10 +261,45 @@ internal fun BubbleDesignerSection(
                 onToggleBackground = { if (hasChatWallpaper) previewOnWallpaper = !previewOnWallpaper },
             )
             Text(
-                text = "点预览里的贴纸可拖动；拖右下角手柄缩放。",
+                text = "点预览里的贴纸可拖动；选中后用滑块调大小。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            selectedSide?.let { side ->
+                val selectedSticker = config.stickerFor(side)
+                if (selectedSticker.enabled) {
+                    val scaleRange = BubbleStickerConfig.MIN_SCALE..BubbleStickerConfig.MAX_SCALE
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            BubbleStyleSlider(
+                                label = "贴纸大小",
+                                valueText = "${(selectedSticker.sizeScale * 100).roundToInt()}%",
+                                value = selectedSticker.sizeScale.coerceIn(scaleRange.start, scaleRange.endInclusive),
+                                valueRange = scaleRange,
+                                steps = 20,
+                                onValueChange = { value ->
+                                    updateSticker(side, selectedSticker.copy(sizeScale = value))
+                                },
+                            )
+                        }
+                        TextButton(
+                            onClick = {
+                                updateSticker(
+                                    side,
+                                    selectedSticker.copy(
+                                        xFraction = BubbleStickerConfig.DEFAULT.xFraction,
+                                        yFraction = BubbleStickerConfig.DEFAULT.yFraction,
+                                        sizeScale = 1f,
+                                    )
+                                )
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Text("重置", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
 
             if (!config.enabled) {
                 Surface(
@@ -296,7 +337,7 @@ internal fun BubbleDesignerSection(
                     },
                     onPickImage = {
                         pendingImportSide = BubbleSide.USER
-                        stickerPicker.launch(STICKER_MIME_TYPES)
+                        launchStickerPicker()
                     },
                     onReset = {
                         updateSticker(BubbleSide.USER, BubbleStickerConfig.DEFAULT)
@@ -331,7 +372,7 @@ internal fun BubbleDesignerSection(
                     },
                     onPickImage = {
                         pendingImportSide = BubbleSide.AI
-                        stickerPicker.launch(STICKER_MIME_TYPES)
+                        launchStickerPicker()
                     },
                     onReset = {
                         updateSticker(BubbleSide.AI, BubbleStickerConfig.DEFAULT)
@@ -388,7 +429,7 @@ internal fun BubbleDesignerSection(
                     onClick = {
                         updateConfig(BubbleColorConfig.DEFAULT.copy(enabled = true))
                         selectedSide = null
-                        toaster.show("已恢复默认", type = ToastType.Success)
+                        toaster.showMood("已恢复默认", type = ToastType.Success)
                     },
                     modifier = Modifier.weight(1f),
                 ) {
@@ -433,7 +474,7 @@ internal fun BubbleDesignerSection(
                     )
                 )
                 showSaveDialog = false
-                toaster.show("已保存气泡预设「$trimmed」", type = ToastType.Success)
+                toaster.showMood("已保存气泡预设「$trimmed」", type = ToastType.Success)
             },
         )
     }
@@ -502,6 +543,14 @@ private fun BubbleLivePreview(
     val aiSample = "おかえりなさい。今日はどんな一日だった？"
     val translationSample = "欢迎回来。今天过得怎么样？"
     val userSample = "我回来了。今天的风很舒服。"
+    val previewAssistant = settings.getCurrentAssistant()
+    val previewModel = settings.getCurrentChatModel()
+    val aiPreviewMessage = remember(aiSample) {
+        UIMessage(role = MessageRole.ASSISTANT, parts = listOf(UIMessagePart.Text(aiSample)))
+    }
+    val userPreviewMessage = remember(userSample) {
+        UIMessage(role = MessageRole.USER, parts = listOf(UIMessagePart.Text(userSample)))
+    }
     val previewShape = RoundedCornerShape(22.dp)
     val showWallpaper = useChatWallpaper && hasChatWallpaper
     val previewChipText = Color(0xFF7D5967)
@@ -571,6 +620,25 @@ private fun BubbleLivePreview(
                     },
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    ) {
+                        ChatMessageAssistantAvatar(
+                            message = aiPreviewMessage,
+                            loading = false,
+                            model = previewModel,
+                            assistant = previewAssistant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        ChatMessageUserAvatar(
+                            message = aiPreviewMessage,
+                            avatar = settings.userAvatar,
+                            nickname = settings.userNickname,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                     EditableBubbleStickerFrame(
                         side = BubbleSide.AI,
                         sticker = aiSticker,
@@ -597,6 +665,25 @@ private fun BubbleLivePreview(
                         }
                     }
 
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    ) {
+                        ChatMessageAssistantAvatar(
+                            message = userPreviewMessage,
+                            loading = false,
+                            model = previewModel,
+                            assistant = previewAssistant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        ChatMessageUserAvatar(
+                            message = userPreviewMessage,
+                            avatar = settings.userAvatar,
+                            nickname = settings.userNickname,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                     EditableBubbleStickerFrame(
                         side = BubbleSide.USER,
                         sticker = userSticker,
@@ -929,7 +1016,7 @@ internal fun CustomBubblePresetDeleteDialog(
         title = { Text("删除自定义预设") },
         text = {
             Text(
-                text = "删除「${preset.name}」？当前气泡颜色不会改变，只是不再作为预设显示。",
+            text = "删除「${preset.name}」？当前气泡颜色不会改变，只是不再作为预设显示。".withUiMood(warning = true),
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Start,
             )

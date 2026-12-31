@@ -1,6 +1,10 @@
 package me.rerere.rikkahub.ui.pages.chat
 
+import me.rerere.rikkahub.ui.context.showMood
+import me.rerere.rikkahub.ui.context.withUiMood
+
 import android.graphics.BitmapFactory
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -10,25 +14,29 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -37,6 +45,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -49,7 +58,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -67,9 +75,11 @@ import me.rerere.rikkahub.data.model.DrawerAppearance
 import me.rerere.rikkahub.data.model.DrawerAppearancePreset
 import me.rerere.rikkahub.data.model.DrawerSticker
 import me.rerere.hugeicons.HugeIcons
+import me.rerere.hugeicons.stroke.ArrowLeft01
 import me.rerere.hugeicons.stroke.ArrowRight01
-import me.rerere.rikkahub.ui.components.nav.BackButton
+import me.rerere.rikkahub.ui.components.ui.rememberGalleryImagePicker
 import me.rerere.rikkahub.ui.context.LocalToaster
+import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.hooks.EditStateContent
 import me.rerere.rikkahub.ui.hooks.useEditState
 import me.rerere.rikkahub.ui.pages.setting.SettingVM
@@ -86,13 +96,26 @@ private enum class DrawerColorField(val title: String) {
     BORDER("边框颜色"),
 }
 
-private fun DrawerAppearance.colorFor(field: DrawerColorField): Long? = when (field) {
+private enum class DrawerPreviewMode(val label: String) {
+    LIVING("客厅"),
+    BEDROOM("卧室"),
+}
+
+private fun DrawerAppearance.colorFor(field: DrawerColorField, dark: Boolean): Long? = if (dark) when (field) {
+    DrawerColorField.BACKGROUND -> darkBackgroundColor
+    DrawerColorField.TEXT -> darkTextColor
+    DrawerColorField.BORDER -> darkBorderColor
+} else when (field) {
     DrawerColorField.BACKGROUND -> backgroundColor
     DrawerColorField.TEXT -> textColor
     DrawerColorField.BORDER -> borderColor
 }
 
-private fun DrawerAppearance.withColorFor(field: DrawerColorField, color: Long?): DrawerAppearance = when (field) {
+private fun DrawerAppearance.withColorFor(field: DrawerColorField, color: Long?, dark: Boolean): DrawerAppearance = if (dark) when (field) {
+    DrawerColorField.BACKGROUND -> copy(darkBackgroundColor = color)
+    DrawerColorField.TEXT -> copy(darkTextColor = color)
+    DrawerColorField.BORDER -> copy(darkBorderColor = color)
+} else when (field) {
     DrawerColorField.BACKGROUND -> copy(backgroundColor = color)
     DrawerColorField.TEXT -> copy(textColor = color)
     DrawerColorField.BORDER -> copy(borderColor = color)
@@ -108,7 +131,16 @@ private val BuiltInDrawerPresets = listOf(
     DrawerAppearancePreset(
         id = DrawerAppearance.DEFAULT_PRESET_ID,
         name = "奶白瓷盘",
-        appearance = DrawerAppearance.DEFAULT,
+        appearance = DrawerAppearance(
+            backgroundColor = 0xFFFFFAF6,
+            textColor = 0xFF6E4A54,
+            borderColor = 0xFFF0DCD8,
+            darkBackgroundColor = 0xFF241722,
+            darkTextColor = 0xFFF7E6EE,
+            darkBorderColor = 0x47F0B2C8,
+            borderWidthDp = 1f,
+            cornerRadiusDp = 24f,
+        ),
     ),
     DrawerAppearancePreset(
         id = "drawer_builtin_berry",
@@ -117,6 +149,9 @@ private val BuiltInDrawerPresets = listOf(
             backgroundColor = 0xFFFFF1F6,
             textColor = 0xFF6E4A54,
             borderColor = 0xFFF2C4D5,
+            darkBackgroundColor = 0xFF2C1928,
+            darkTextColor = 0xFFFBE3EC,
+            darkBorderColor = 0x61FFC6DA,
             borderWidthDp = 1f,
             cornerRadiusDp = 26f,
             presetId = "drawer_builtin_berry",
@@ -126,12 +161,45 @@ private val BuiltInDrawerPresets = listOf(
         id = "drawer_builtin_night",
         name = "夜雾玫瑰",
         appearance = DrawerAppearance(
-            backgroundColor = 0xFF3B2532,
-            textColor = 0xFFF7E6EE,
-            borderColor = 0xFFD99BB4,
-            borderWidthDp = 1.5f,
+            backgroundColor = 0xFFF5ECF4,
+            textColor = 0xFF5D3D4A,
+            borderColor = 0xFFE4B8D1,
+            darkBackgroundColor = 0xFF2B1C2A,
+            darkTextColor = 0xFFF7E6EE,
+            darkBorderColor = 0x66E3B0C5,
+            borderWidthDp = 1f,
             cornerRadiusDp = 24f,
             presetId = "drawer_builtin_night",
+        ),
+    ),
+    DrawerAppearancePreset(
+        id = "drawer_builtin_peach",
+        name = "蜜桃乌龙",
+        appearance = DrawerAppearance(
+            backgroundColor = 0xFFFFF2E8,
+            textColor = 0xFF6F4A42,
+            borderColor = 0xFFF5D0B8,
+            darkBackgroundColor = 0xFF2D1E28,
+            darkTextColor = 0xFFFBE9DF,
+            darkBorderColor = 0x66F3C9B2,
+            borderWidthDp = 1f,
+            cornerRadiusDp = 22f,
+            presetId = "drawer_builtin_peach",
+        ),
+    ),
+    DrawerAppearancePreset(
+        id = "drawer_builtin_moon",
+        name = "海盐月光",
+        appearance = DrawerAppearance(
+            backgroundColor = 0xFFF3F6FB,
+            textColor = 0xFF4E596A,
+            borderColor = 0xFFCBD7E7,
+            darkBackgroundColor = 0xFF1E2230,
+            darkTextColor = 0xFFE9EDF7,
+            darkBorderColor = 0x66C7D8F0,
+            borderWidthDp = 1f,
+            cornerRadiusDp = 22f,
+            presetId = "drawer_builtin_moon",
         ),
     ),
 )
@@ -139,31 +207,40 @@ private val BuiltInDrawerPresets = listOf(
 @Composable
 fun DrawerAppearancePage(vm: SettingVM = koinViewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
-    var displaySetting by remember(settings) { mutableStateOf(settings.displaySetting) }
-    var appearance by remember(settings) { mutableStateOf(displaySetting.effectiveDrawerAppearance()) }
+    val displaySetting = settings.displaySetting
+    val savedAppearance = remember(displaySetting.drawerAppearance) {
+        displaySetting.effectiveDrawerAppearance().normalized()
+    }
+    var appearance by remember { mutableStateOf(savedAppearance) }
+    var previewMode by remember { mutableStateOf(DrawerPreviewMode.LIVING) }
     var selectedStickerId by remember { mutableStateOf<String?>(null) }
     var colorField by remember { mutableStateOf<DrawerColorField?>(null) }
     var showSavePreset by remember { mutableStateOf(false) }
     var pendingPresetDelete by remember { mutableStateOf<DrawerAppearancePreset?>(null) }
+    var showExitConfirm by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val toaster = LocalToaster.current
+    val navController = LocalNavController.current
     val scope = rememberCoroutineScope()
     val latestAppearance by rememberUpdatedState(appearance)
     val latestDisplaySetting by rememberUpdatedState(displaySetting)
     val latestSettings by rememberUpdatedState(settings)
+    val latestSavedAppearance by rememberUpdatedState(savedAppearance)
+    val hasUnsavedChanges = appearance != savedAppearance
+    val isDarkPreview = previewMode == DrawerPreviewMode.BEDROOM
+    val activeStickers = appearance.stickersFor(isDarkPreview)
 
     fun updateAppearance(next: DrawerAppearance) {
         val normalized = next.normalized()
         appearance = normalized
-        if (selectedStickerId != null && normalized.stickers.none { it.id == selectedStickerId }) {
+        if (selectedStickerId != null &&
+            normalized.stickers.none { it.id == selectedStickerId } &&
+            normalized.darkStickers.none { it.id == selectedStickerId }
+        ) {
             selectedStickerId = null
         }
-        val nextDisplay = displaySetting.copy(drawerAppearance = normalized)
-        displaySetting = nextDisplay
-        vm.updateSettings(settings.copy(displaySetting = nextDisplay))
     }
 
-    // 手动改过一项后，当前设置不再等同于某个预设，除非用户刚刚选中/保存了它。
     fun editAppearance(next: DrawerAppearance) {
         updateAppearance(next.copy(presetId = DrawerAppearance.CUSTOM_PRESET_ID))
     }
@@ -171,37 +248,64 @@ fun DrawerAppearancePage(vm: SettingVM = koinViewModel()) {
     fun applyPreset(preset: DrawerAppearancePreset) {
         selectedStickerId = null
         updateAppearance(preset.appearance.copy(presetId = preset.id))
+        toaster.showMood("已应用预设「${preset.name}」", type = ToastType.Success)
+    }
+
+    fun saveAppearance(exitAfterSave: Boolean = false) {
+        val saved = latestAppearance.normalized()
+        val nextDisplay = latestSettings.displaySetting.copy(drawerAppearance = saved)
+        appearance = saved
+        vm.updateSettings(latestSettings.copy(displaySetting = nextDisplay))
+        showExitConfirm = false
+        toaster.showMood("侧栏卡片已保存", type = ToastType.Success)
+        if (exitAfterSave) navController.popBackStack()
+    }
+
+    fun requestExit() {
+        if (hasUnsavedChanges) {
+            showExitConfirm = true
+        } else {
+            navController.popBackStack()
+        }
+    }
+
+    BackHandler(enabled = hasUnsavedChanges) {
+        showExitConfirm = true
     }
 
     val assistant = settings.getCurrentAssistant()
     val nicknameEditState = useEditState<String> { newNickname ->
-        val updatedDisplay = latestDisplaySetting.copy(userNickname = newNickname)
-        displaySetting = updatedDisplay
-        vm.updateSettings(latestSettings.copy(displaySetting = updatedDisplay))
+        vm.updateSettings(
+            latestSettings.copy(
+                displaySetting = latestSettings.displaySetting.copy(userNickname = newNickname)
+            )
+        )
     }
 
-    val backgroundPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    val backgroundPicker = rememberGalleryImagePicker { uri ->
+        if (uri == null) return@rememberGalleryImagePicker
         scope.launch {
             when (val result = DrawerAssetStorage.importImage(context, uri)) {
                 is DrawerAssetImportResult.Success -> {
                     editAppearance(latestAppearance.copy(backgroundImage = result.imagePath))
-                    toaster.show("已更换卡片背景", type = ToastType.Success)
+                    toaster.showMood("已更换卡片背景", type = ToastType.Success)
                 }
 
-                is DrawerAssetImportResult.Failure -> toaster.show(result.message, type = ToastType.Warning)
+                is DrawerAssetImportResult.Failure -> toaster.showMood(result.message, type = ToastType.Warning)
             }
         }
     }
 
-    val stickerPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    val stickerPicker = rememberGalleryImagePicker { uri ->
+        if (uri == null) return@rememberGalleryImagePicker
         scope.launch {
             when (val result = DrawerAssetStorage.importImage(context, uri)) {
                 is DrawerAssetImportResult.Success -> {
                     val aspect = withContext(Dispatchers.IO) { imageAspect(result.imagePath) }
                     val current = latestAppearance
-                    val index = current.stickers.size
+                    val dark = previewMode == DrawerPreviewMode.BEDROOM
+                    val currentStickers = current.stickersFor(dark)
+                    val index = currentStickers.size
                     val sticker = DrawerSticker(
                         id = "sticker_${UUID.randomUUID()}",
                         imagePath = result.imagePath,
@@ -211,11 +315,10 @@ fun DrawerAppearancePage(vm: SettingVM = koinViewModel()) {
                         aspectRatio = aspect,
                     )
                     selectedStickerId = sticker.id
-                    editAppearance(current.copy(stickers = current.stickers + sticker))
-                    toaster.show("已添加贴纸，可在预览里拖动", type = ToastType.Success)
+                    editAppearance(current.withStickersFor(dark, currentStickers + sticker))
+                    toaster.showMood("已添加贴纸，可在预览里拖动", type = ToastType.Success)
                 }
-
-                is DrawerAssetImportResult.Failure -> toaster.show(result.message, type = ToastType.Warning)
+                is DrawerAssetImportResult.Failure -> toaster.showMood(result.message, type = ToastType.Warning)
             }
         }
     }
@@ -234,7 +337,7 @@ fun DrawerAppearancePage(vm: SettingVM = koinViewModel()) {
                     } ?: error("无法写入所选文件")
                 }
             }
-            toaster.show(
+            toaster.showMood(
                 if (result.isSuccess) "已导出卡片预设（不含头像、昵称）" else "导出失败：${result.exceptionOrNull()?.message ?: "无法写入"}",
                 type = if (result.isSuccess) ToastType.Success else ToastType.Warning,
             )
@@ -251,116 +354,173 @@ fun DrawerAppearancePage(vm: SettingVM = koinViewModel()) {
                 }
             }.getOrNull()
             if (text == null) {
-                toaster.show("导入失败：无法读取文件", type = ToastType.Warning)
+                toaster.showMood("导入失败：无法读取文件", type = ToastType.Warning)
                 return@launch
             }
             DrawerAppearanceTransferCodec.decode(context, text)
                 .onSuccess { imported ->
                     selectedStickerId = null
                     updateAppearance(imported)
-                    toaster.show("已导入卡片预设，仅替换卡片样式", type = ToastType.Success)
+                    toaster.showMood("已导入卡片预设，仅替换卡片样式", type = ToastType.Success)
                 }
                 .onFailure {
-                    toaster.show("导入失败：${it.message ?: "格式不正确"}", type = ToastType.Warning)
+                    toaster.showMood("导入失败：${it.message ?: "格式不正确"}", type = ToastType.Warning)
                 }
         }
     }
 
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-
     Scaffold(
         topBar = {
-            LargeFlexibleTopAppBar(
+            TopAppBar(
                 title = { Text("绘制工坊") },
-                navigationIcon = { BackButton() },
-                scrollBehavior = scrollBehavior,
-                colors = CustomColors.topBarColors,
+                navigationIcon = {
+                    FilledTonalIconButton(
+                        onClick = { requestExit() },
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        ),
+                    ) {
+                        Icon(HugeIcons.ArrowLeft01, contentDescription = "返回")
+                    }
+                },
+                actions = {
+                    if (hasUnsavedChanges) {
+                        TextButton(onClick = { saveAppearance() }) { Text("保存") }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Transparent,
+                    scrolledContainerColor = Color.Transparent,
+                ),
             )
         },
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        bottomBar = {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 4.dp,
+            ) {
+                Button(
+                    onClick = { saveAppearance(exitAfterSave = true) },
+                    enabled = hasUnsavedChanges,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    Text(if (hasUnsavedChanges) "保存并返回" else "已保存")
+                }
+            }
+        },
+        modifier = Modifier.fillMaxSize(),
         containerColor = CustomColors.topBarColors.containerColor,
     ) { contentPadding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(contentPadding),
+            contentAlignment = Alignment.TopCenter,
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("实时预览", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        "点元素编辑 · 拖贴纸调整位置",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                DrawerProfilePreview(
-                    assistantName = assistant.name.ifBlank { "Koun" },
-                    assistantAvatar = assistant.avatar,
-                    userName = displaySetting.userNickname.ifBlank { stringResource(R.string.user_default_name) },
-                    userAvatar = displaySetting.userAvatar,
-                    anniversaryDate = settings.anniversaryDate,
-                    onAnniversarySet = { date -> vm.updateSettings(latestSettings.copy(anniversaryDate = date)) },
-                    appearance = appearance,
-                    modifier = Modifier.width(300.dp),
-                    editable = true,
-                    onUpdateUserAvatar = { newAvatar ->
-                        val updatedDisplay = latestDisplaySetting.copy(userAvatar = newAvatar)
-                        displaySetting = updatedDisplay
-                        vm.updateSettings(latestSettings.copy(displaySetting = updatedDisplay))
-                    },
-                    onUpdateAssistantAvatar = { newAvatar ->
-                        val currentAssistant = latestSettings.getCurrentAssistant()
-                        vm.updateSettings(
-                            latestSettings.copy(
-                                assistants = latestSettings.assistants.map {
-                                    if (it.id == currentAssistant.id) it.copy(avatar = newAvatar) else it
-                                }
-                            )
-                        )
-                    },
-                    onEditNickname = { nicknameEditState.open(displaySetting.userNickname) },
-                    selectedStickerId = selectedStickerId,
-                    onSelectSticker = { selectedStickerId = it },
-                    onStickerChange = { sticker ->
-                        editAppearance(
-                            appearance.copy(
-                                stickers = appearance.stickers.map {
-                                    if (it.id == sticker.id) sticker.normalized() else it
-                                }
-                            )
-                        )
-                    },
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-            )
             LazyColumn(
                 modifier = Modifier
+                    .widthIn(max = 640.dp)
                     .fillMaxWidth()
-                    .weight(1f),
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 32.dp),
+                    .fillMaxHeight(),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            DrawerPreviewMode.entries.forEach { mode ->
+                                val active = previewMode == mode
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = if (active) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    contentColor = if (active) MaterialTheme.colorScheme.onPrimary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (active) Color.Transparent
+                                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+                                    ),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable {
+                                            selectedStickerId = null
+                                            previewMode = mode
+                                        },
+                                ) {
+                                    Text(
+                                        mode.label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
+                                    )
+                                }
+                            }
+                        }
+                        BoxWithConstraints(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            val previewWidth = if (maxWidth > 380.dp) 360.dp else maxWidth
+                            DrawerProfilePreview(
+                                assistantName = assistant.name.ifBlank { "Koun" },
+                                assistantAvatar = assistant.avatar,
+                                userName = displaySetting.userNickname.ifBlank { stringResource(R.string.user_default_name) },
+                                userAvatar = displaySetting.userAvatar,
+                                anniversaryDate = settings.anniversaryDate,
+                                onAnniversarySet = { date -> vm.updateSettings(latestSettings.copy(anniversaryDate = date)) },
+                                appearance = appearance,
+                                modifier = Modifier.width(previewWidth),
+                                editable = true,
+                                dark = previewMode == DrawerPreviewMode.BEDROOM,
+                                onUpdateUserAvatar = { newAvatar ->
+                                    val updatedDisplay = latestSettings.displaySetting.copy(userAvatar = newAvatar)
+                                    vm.updateSettings(latestSettings.copy(displaySetting = updatedDisplay))
+                                },
+                                onUpdateAssistantAvatar = { newAvatar ->
+                                    val currentAssistant = latestSettings.getCurrentAssistant()
+                                    vm.updateSettings(
+                                        latestSettings.copy(
+                                            assistants = latestSettings.assistants.map {
+                                                if (it.id == currentAssistant.id) it.copy(avatar = newAvatar) else it
+                                            }
+                                        )
+                                    )
+                                },
+                                onEditNickname = { nicknameEditState.open(latestSettings.displaySetting.userNickname) },
+                                selectedStickerId = selectedStickerId,
+                                onSelectSticker = { selectedStickerId = it },
+                                onStickerChange = { sticker ->
+                                    val current = latestAppearance
+                                    val dark = previewMode == DrawerPreviewMode.BEDROOM
+                                    editAppearance(
+                                        current.withStickersFor(
+                                            dark,
+                                            current.stickersFor(dark).map {
+                                                if (it.id == sticker.id) sticker.normalized() else it
+                                            },
+                                        )
+                                    )
+                                },
+                            )
+                        }
+                        Text(
+                            "点预览里的元素可编辑 · 拖贴纸调整位置",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                item {
                     DrawerSectionCard(
                         title = "外观预设",
-                        subtitle = "保存当前背景、配色、边框、圆角与贴纸；点预设立即套用。",
+                        subtitle = "选一套配色开始编辑；改动先留在草稿里，点保存后才会应用。",
                     ) {
                         val presets = BuiltInDrawerPresets + displaySetting.customDrawerAppearances
                         val customIds = displaySetting.customDrawerAppearances.mapTo(mutableSetOf()) { it.id }
@@ -385,14 +545,13 @@ fun DrawerAppearancePage(vm: SettingVM = koinViewModel()) {
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Button(onClick = { showSavePreset = true }) { Text("保存为预设") }
-                            OutlinedButton(
-                                onClick = {
-                                    selectedStickerId = null
-                                    updateAppearance(DrawerAppearance.DEFAULT)
-                                    toaster.show("已恢复默认卡片", type = ToastType.Success)
-                                }
-                            ) { Text("恢复默认") }
+                            OutlinedButton(onClick = { applyPreset(BuiltInDrawerPresets.first()) }) { Text("恢复默认") }
                         }
+                        Text(
+                            "保存为预设会保存当前草稿（含两套贴纸）；应用预设后还需点「保存」才会写入侧栏。",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -417,15 +576,15 @@ fun DrawerAppearancePage(vm: SettingVM = koinViewModel()) {
                         subtitle = if (appearance.backgroundImage.isNotBlank()) "当前：自定义背景图" else "当前：默认底色",
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { backgroundPicker.launch(arrayOf("image/*")) }) { Text("选择背景图") }
+                            Button(onClick = { backgroundPicker() }) { Text("选择背景图") }
                             if (appearance.backgroundImage.isNotBlank()) {
                                 OutlinedButton(onClick = {
-                                    editAppearance(appearance.copy(backgroundImage = ""))
+                                    editAppearance(latestAppearance.copy(backgroundImage = ""))
                                 }) { Text("移除背景") }
                             }
                         }
                         Text(
-                            "支持 PNG / JPG / WebP / GIF，图片会复制到应用私有目录，重启后仍保留。",
+                            "支持 PNG / JPG / WebP / GIF，图片会复制到应用私有目录，重启后仍保留。客厅和卧室共用同一张背景图；贴纸分别设置。",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -433,15 +592,22 @@ fun DrawerAppearancePage(vm: SettingVM = koinViewModel()) {
                 }
                 item {
                     DrawerSectionCard(title = "颜色与描边") {
-                        DrawerColorRow("卡片背景色", appearance.backgroundColor) { colorField = DrawerColorField.BACKGROUND }
-                        DrawerColorRow("文字颜色", appearance.textColor) { colorField = DrawerColorField.TEXT }
+                        val isBedroom = previewMode == DrawerPreviewMode.BEDROOM
+                        DrawerColorRow(
+                            "卡片背景色",
+                            appearance.colorFor(DrawerColorField.BACKGROUND, isBedroom),
+                        ) { colorField = DrawerColorField.BACKGROUND }
+                        DrawerColorRow(
+                            "文字颜色",
+                            appearance.colorFor(DrawerColorField.TEXT, isBedroom),
+                        ) { colorField = DrawerColorField.TEXT }
                         DrawerColorRow(
                             "边框颜色",
-                            appearance.borderColor,
+                            appearance.colorFor(DrawerColorField.BORDER, isBedroom),
                             onClick = {
                                 colorField = DrawerColorField.BORDER
                                 if (appearance.borderWidthDp == 0f) {
-                                    editAppearance(appearance.copy(borderWidthDp = 1f))
+                                    editAppearance(latestAppearance.copy(borderWidthDp = 1f))
                                 }
                             },
                         )
@@ -450,7 +616,7 @@ fun DrawerAppearancePage(vm: SettingVM = koinViewModel()) {
                             valueText = "${"%.1f".format(Locale.ROOT, appearance.borderWidthDp)} dp",
                             value = appearance.borderWidthDp,
                             range = 0f..6f,
-                            onValueChange = { editAppearance(appearance.copy(borderWidthDp = it)) },
+                            onValueChange = { editAppearance(latestAppearance.copy(borderWidthDp = it)) },
                         )
                     }
                 }
@@ -461,26 +627,47 @@ fun DrawerAppearancePage(vm: SettingVM = koinViewModel()) {
                             valueText = "${appearance.cornerRadiusDp.toInt()} dp",
                             value = appearance.cornerRadiusDp,
                             range = 0f..36f,
-                            onValueChange = { editAppearance(appearance.copy(cornerRadiusDp = it)) },
+                            onValueChange = { editAppearance(latestAppearance.copy(cornerRadiusDp = it)) },
                         )
                         DrawerSliderRow(
                             label = "不透明度",
                             valueText = "${(appearance.opacity * 100).toInt()}%",
                             value = appearance.opacity,
                             range = 0.15f..1f,
-                            onValueChange = { editAppearance(appearance.copy(opacity = it)) },
+                            onValueChange = { editAppearance(latestAppearance.copy(opacity = it)) },
                         )
                     }
                 }
                 item {
                     DrawerSectionCard(
                         title = "贴纸",
-                        subtitle = "点预览里的贴纸选中，单指拖动；拖右下角小圆点缩放。贴纸坐标按卡片比例缩放并裁剪在卡片内。",
+                        subtitle = "客厅和卧室各用一套贴纸，只编辑当前页签。点预览里的贴纸选中，单指拖动后可在这里调大小和旋转。",
                     ) {
-                        Button(onClick = { stickerPicker.launch(arrayOf("image/*")) }) { Text("＋ 添加贴纸") }
-                        if (appearance.stickers.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Button(onClick = { stickerPicker() }) { Text("＋ 添加贴纸") }
+                            if (isDarkPreview) {
+                                OutlinedButton(onClick = {
+                                    // 只用“已保存”的客厅列表做深拷贝；未保存的客厅草稿不应泄漏进来。
+                                    val copied = latestSavedAppearance.stickers.map { it.copy() }
+                                    selectedStickerId = null
+                                    editAppearance(latestAppearance.copy(darkStickers = copied))
+                                    toaster.showMood("已沿用客厅贴纸", type = ToastType.Success)
+                                }) { Text("沿用客厅贴纸") }
+                            }
+                            if (activeStickers.isNotEmpty()) {
+                                OutlinedButton(onClick = {
+                                    selectedStickerId = null
+                                    editAppearance(latestAppearance.withStickersFor(isDarkPreview, emptyList()))
+                                    toaster.showMood("已清除贴纸", type = ToastType.Success)
+                                }) { Text("清除贴纸") }
+                            }
+                        }
+                        if (activeStickers.isNotEmpty()) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                appearance.stickers.forEachIndexed { index, sticker ->
+                                activeStickers.forEachIndexed { index, sticker ->
                                     val selected = sticker.id == selectedStickerId
                                     Surface(
                                         shape = RoundedCornerShape(14.dp),
@@ -516,7 +703,7 @@ fun DrawerAppearancePage(vm: SettingVM = koinViewModel()) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        appearance.stickers.firstOrNull { it.id == selectedStickerId }?.let { selected ->
+                        activeStickers.firstOrNull { it.id == selectedStickerId }?.let { selected ->
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -531,10 +718,11 @@ fun DrawerAppearancePage(vm: SettingVM = koinViewModel()) {
                                 range = DrawerSticker.MIN_SIZE_FRACTION..DrawerSticker.MAX_SIZE_FRACTION,
                                 onValueChange = { value ->
                                     editAppearance(
-                                        appearance.copy(
-                                            stickers = appearance.stickers.map {
+                                        latestAppearance.withStickersFor(
+                                            isDarkPreview,
+                                            latestAppearance.stickersFor(isDarkPreview).map {
                                                 if (it.id == selected.id) it.copy(sizeFraction = value) else it
-                                            }
+                                            },
                                         )
                                     )
                                 },
@@ -546,10 +734,11 @@ fun DrawerAppearancePage(vm: SettingVM = koinViewModel()) {
                                 range = 0f..360f,
                                 onValueChange = { value ->
                                     editAppearance(
-                                        appearance.copy(
-                                            stickers = appearance.stickers.map {
+                                        latestAppearance.withStickersFor(
+                                            isDarkPreview,
+                                            latestAppearance.stickersFor(isDarkPreview).map {
                                                 if (it.id == selected.id) it.copy(rotation = value) else it
-                                            }
+                                            },
                                         )
                                     )
                                 },
@@ -557,8 +746,9 @@ fun DrawerAppearancePage(vm: SettingVM = koinViewModel()) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = {
                                     editAppearance(
-                                        appearance.copy(
-                                            stickers = appearance.stickers.map {
+                                        latestAppearance.withStickersFor(
+                                            isDarkPreview,
+                                            latestAppearance.stickersFor(isDarkPreview).map {
                                                 if (it.id == selected.id) {
                                                     it.copy(
                                                         xFraction = 0.5f,
@@ -567,14 +757,17 @@ fun DrawerAppearancePage(vm: SettingVM = koinViewModel()) {
                                                         rotation = 0f,
                                                     )
                                                 } else it
-                                            }
+                                            },
                                         )
                                     )
                                 }) { Text("复位到居中") }
                                 OutlinedButton(onClick = {
                                     selectedStickerId = null
                                     editAppearance(
-                                        appearance.copy(stickers = appearance.stickers.filterNot { it.id == selected.id })
+                                        latestAppearance.withStickersFor(
+                                            isDarkPreview,
+                                            latestAppearance.stickersFor(isDarkPreview).filterNot { it.id == selected.id },
+                                        )
                                     )
                                 }) { Text("删除贴纸") }
                             }
@@ -585,12 +778,33 @@ fun DrawerAppearancePage(vm: SettingVM = koinViewModel()) {
         }
     }
 
+    if (showExitConfirm) {
+        AlertDialog(
+            onDismissRequest = { showExitConfirm = false },
+            title = { Text("还有没保存的修改") },
+            text = { Text("要保存这次在卡片上做的改动吗？".withUiMood(warning = true)) },
+            confirmButton = {
+                TextButton(onClick = { saveAppearance(exitAfterSave = true) }) { Text("保存并离开") }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { showExitConfirm = false }) { Text("继续调整") }
+                    TextButton(onClick = {
+                        showExitConfirm = false
+                        navController.popBackStack()
+                    }) { Text("不保存离开") }
+                }
+            },
+        )
+    }
     colorField?.let { field ->
         DrawerColorEditDialog(
             field = field,
-            current = appearance.colorFor(field),
+            current = appearance.colorFor(field, previewMode == DrawerPreviewMode.BEDROOM),
             onDismiss = { colorField = null },
-            onPick = { color -> editAppearance(appearance.withColorFor(field, color)) },
+            onPick = { color ->
+                editAppearance(appearance.withColorFor(field, color, previewMode == DrawerPreviewMode.BEDROOM))
+            },
         )
     }
     if (showSavePreset) {
@@ -602,7 +816,7 @@ fun DrawerAppearancePage(vm: SettingVM = koinViewModel()) {
             title = { Text("保存为预设") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("会连背景图与贴纸一起保存，可以之后一键换回。")
+                    Text("会保存当前草稿的卡片样式与两套贴纸，可以之后一键换回。")
                     OutlinedTextField(
                         value = presetName,
                         onValueChange = { presetName = it },
@@ -617,27 +831,26 @@ fun DrawerAppearancePage(vm: SettingVM = koinViewModel()) {
                     onClick = {
                         val name = presetName.trim()
                         if (name.isEmpty()) {
-                            toaster.show("先给预设起个名字", type = ToastType.Warning)
+                            toaster.showMood("先给预设起个名字", type = ToastType.Warning)
                             return@TextButton
                         }
-                        val old = displaySetting.customDrawerAppearances.firstOrNull { it.name == name }
+                        val currentSetting = latestSettings.displaySetting
+                        val old = currentSetting.customDrawerAppearances.firstOrNull { it.name == name }
                         val id = old?.id ?: "drawer_${UUID.randomUUID()}"
-                        val saved = appearance.copy(presetId = id).normalized()
-                        val preset = DrawerAppearancePreset(id = id, name = name, appearance = saved)
+                        // 预设保存的是此刻正在编辑的草稿（含两套贴纸），但不替用户点“保存”，
+                        // 也不会改写当前已经生效的侧栏样式。
+                        val presetAppearance = latestAppearance.copy(presetId = id).normalized()
+                        val preset = DrawerAppearancePreset(id = id, name = name, appearance = presetAppearance)
                         val nextPresets = if (old != null) {
-                            displaySetting.customDrawerAppearances.map { if (it.id == id) preset else it }
+                            currentSetting.customDrawerAppearances.map { if (it.id == id) preset else it }
                         } else {
-                            displaySetting.customDrawerAppearances + preset
+                            currentSetting.customDrawerAppearances + preset
                         }
-                        appearance = saved
-                        val nextDisplay = displaySetting.copy(
-                            drawerAppearance = saved,
-                            customDrawerAppearances = nextPresets,
-                        )
-                        displaySetting = nextDisplay
-                        vm.updateSettings(settings.copy(displaySetting = nextDisplay))
+                        val nextDisplay = currentSetting.copy(customDrawerAppearances = nextPresets)
+                        vm.updateSettings(latestSettings.copy(displaySetting = nextDisplay))
+                        appearance = presetAppearance
                         showSavePreset = false
-                        toaster.show(if (old != null) "已更新预设「$name」" else "已保存预设「$name」", type = ToastType.Success)
+                        toaster.showMood(if (old != null) "已更新预设「$name」" else "已保存预设「$name」", type = ToastType.Success)
                     }
                 ) { Text("保存") }
             },
@@ -650,25 +863,31 @@ fun DrawerAppearancePage(vm: SettingVM = koinViewModel()) {
         AlertDialog(
             onDismissRequest = { pendingPresetDelete = null },
             title = { Text("删除预设") },
-            text = { Text("确定删除预设「${preset.name}」吗？当前卡片样式不会改变。") },
+            text = { Text("确定删除预设「${preset.name}」吗？当前卡片样式不会改变。".withUiMood(warning = true)) },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        val remaining = displaySetting.customDrawerAppearances.filterNot { it.id == preset.id }
-                        val nextAppearance = if (appearance.presetId == preset.id) {
-                            appearance.copy(presetId = DrawerAppearance.CUSTOM_PRESET_ID)
+                        val currentSetting = latestSettings.displaySetting
+                        val remaining = currentSetting.customDrawerAppearances.filterNot { it.id == preset.id }
+                        val savedBefore = currentSetting.effectiveDrawerAppearance().normalized()
+                        val nextSavedAppearance = if (savedBefore.presetId == preset.id) {
+                            savedBefore.copy(presetId = DrawerAppearance.CUSTOM_PRESET_ID)
                         } else {
-                            appearance
+                            savedBefore
                         }
-                        appearance = nextAppearance
-                        val nextDisplay = displaySetting.copy(
+                        val nextDraft = if (latestAppearance.presetId == preset.id) {
+                            latestAppearance.copy(presetId = DrawerAppearance.CUSTOM_PRESET_ID)
+                        } else {
+                            latestAppearance
+                        }
+                        appearance = nextDraft
+                        val nextDisplay = currentSetting.copy(
                             customDrawerAppearances = remaining,
-                            drawerAppearance = nextAppearance,
+                            drawerAppearance = nextSavedAppearance,
                         )
-                        displaySetting = nextDisplay
-                        vm.updateSettings(settings.copy(displaySetting = nextDisplay))
+                        vm.updateSettings(latestSettings.copy(displaySetting = nextDisplay))
                         pendingPresetDelete = null
-                        toaster.show("已删除预设「${preset.name}」", type = ToastType.Success)
+                        toaster.showMood("已删除预设「${preset.name}」", type = ToastType.Success)
                     }
                 ) { Text("删除") }
             },

@@ -32,6 +32,7 @@ object DrawerAppearanceTransferCodec {
         val paths = buildList {
             if (normalized.backgroundImage.isNotBlank()) add(normalized.backgroundImage)
             addAll(normalized.stickers.map { it.imagePath })
+            addAll(normalized.darkStickers.map { it.imagePath })
         }.distinct()
         val assets = buildMap {
             paths.forEach { path ->
@@ -57,6 +58,7 @@ object DrawerAppearanceTransferCodec {
             val paths = buildList {
                 if (appearance.backgroundImage.isNotBlank()) add(appearance.backgroundImage)
                 addAll(appearance.stickers.map { it.imagePath })
+                addAll(appearance.darkStickers.map { it.imagePath })
             }.distinct()
             val remapped = mutableMapOf<String, String>()
             for (path in paths) {
@@ -71,6 +73,9 @@ object DrawerAppearanceTransferCodec {
             val stickers = appearance.stickers.map { sticker ->
                 sticker.copy(imagePath = remapped[sticker.imagePath] ?: sticker.imagePath)
             }
+            val darkStickers = appearance.darkStickers.map { sticker ->
+                sticker.copy(imagePath = remapped[sticker.imagePath] ?: sticker.imagePath)
+            }
             val background = appearance.backgroundImage.takeIf { it.isNotBlank() }?.let { path ->
                 remapped[path] ?: path
             } ?: ""
@@ -78,6 +83,7 @@ object DrawerAppearanceTransferCodec {
                 appearance.copy(
                     backgroundImage = background,
                     stickers = stickers,
+                    darkStickers = darkStickers,
                     presetId = DrawerAppearance.CUSTOM_PRESET_ID,
                 ).normalized()
             )

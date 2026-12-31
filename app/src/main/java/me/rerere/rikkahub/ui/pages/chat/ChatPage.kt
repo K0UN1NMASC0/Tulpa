@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.chat
 
+import me.rerere.rikkahub.ui.context.showMood
+
 import android.net.Uri
 import android.os.Build
 import android.util.Log
@@ -220,12 +222,23 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
         isBigScreen -> {
             PermanentNavigationDrawer(
                 drawerContent = {
-                    ChatDrawerContent(
-                        navController = navController,
-                        current = conversation,
-                        vm = vm,
-                        settings = setting
-                    )
+                    if (vm.offlineMode) {
+                        OfflineMeetTheme(setting) {
+                            ChatDrawerContent(
+                                navController = navController,
+                                current = conversation,
+                                vm = vm,
+                                settings = setting
+                            )
+                        }
+                    } else {
+                        ChatDrawerContent(
+                            navController = navController,
+                            current = conversation,
+                            vm = vm,
+                            settings = setting
+                        )
+                    }
                 }
             ) {
                 ChatPageContent(
@@ -255,12 +268,23 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
                 drawerState = drawerState,
                 gesturesEnabled = !petDragging,
                 drawerContent = {
-                    ChatDrawerContent(
-                        navController = navController,
-                        current = conversation,
-                        vm = vm,
-                        settings = setting
-                    )
+                    if (vm.offlineMode) {
+                        OfflineMeetTheme(setting) {
+                            ChatDrawerContent(
+                                navController = navController,
+                                current = conversation,
+                                vm = vm,
+                                settings = setting
+                            )
+                        }
+                    } else {
+                        ChatDrawerContent(
+                            navController = navController,
+                            current = conversation,
+                            vm = vm,
+                            settings = setting
+                        )
+                    }
                 }
             ) {
                 ChatPageContent(
@@ -419,7 +443,7 @@ private fun ChatPageContent(
                     },
                     onSendClick = {
                         if (currentChatModel == null) {
-                            toaster.show("请先选择模型", type = ToastType.Error)
+                            toaster.showMood("请先选择模型", type = ToastType.Error)
                             return@ChatInput
                         }
                         if (inputState.isEditing()) {
@@ -766,7 +790,7 @@ private fun ChatFilesPickerSheet(
                     if (isAllowedFileType(fileName, mime)) {
                         val localUri = filesManager.createChatFilesByContents(listOf(uri)).firstOrNull()
                             ?: run {
-                                toaster.show(
+                                toaster.showMood(
                                     context.getString(R.string.chat_input_file_read_failed, fileName),
                                     type = ToastType.Error
                                 )
@@ -774,7 +798,7 @@ private fun ChatFilesPickerSheet(
                             }
                         UIMessagePart.Document(url = localUri.toString(), fileName = fileName, mime = mime)
                     } else {
-                        toaster.show(
+                        toaster.showMood(
                             context.getString(R.string.chat_input_unsupported_file_type, fileName),
                             type = ToastType.Error
                         )
@@ -876,7 +900,7 @@ private fun TopBar(
                     if (conversation.messageNodes.isNotEmpty()) {
                         titleState.open(conversation.title)
                     } else {
-                        toaster.show(editTitleWarning, type = ToastType.Warning)
+                        toaster.showMood(editTitleWarning, type = ToastType.Warning)
                     }
                 },
                 color = Color.Transparent,

@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.backup.tabs
 
+import me.rerere.rikkahub.ui.context.showMood
+
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.View
 import me.rerere.hugeicons.stroke.ViewOff
@@ -253,13 +255,13 @@ fun S3Tab(
                     scope.launch {
                         try {
                             vm.testS3()
-                            toaster.show(
+                            toaster.showMood(
                                 context.getString(R.string.backup_page_connection_success),
                                 type = ToastType.Success
                             )
                         } catch (e: Exception) {
                             e.printStackTrace()
-                            toaster.show(
+                            toaster.showMood(
                                 context.getString(
                                     R.string.backup_page_connection_failed,
                                     e.message ?: ""
@@ -288,13 +290,13 @@ fun S3Tab(
                         runCatching {
                             vm.backupToS3()
                             vm.loadS3BackupFileItems()
-                            toaster.show(
+                            toaster.showMood(
                                 context.getString(R.string.backup_page_backup_success),
                                 type = ToastType.Success
                             )
                         }.onFailure {
                             it.printStackTrace()
-                            toaster.show(
+                            toaster.showMood(
                                 it.message ?: context.getString(R.string.backup_page_unknown_error),
                                 type = ToastType.Error
                             )
@@ -356,14 +358,14 @@ fun S3Tab(
                                     scope.launch {
                                         runCatching {
                                             vm.deleteS3BackupFile(item)
-                                            toaster.show(
+                                            toaster.showMood(
                                                 context.getString(R.string.backup_page_delete_success),
                                                 type = ToastType.Success
                                             )
                                             vm.loadS3BackupFileItems()
                                         }.onFailure { err ->
                                             err.printStackTrace()
-                                            toaster.show(
+                                            toaster.showMood(
                                                 context.getString(
                                                     R.string.backup_page_delete_failed,
                                                     err.message ?: ""
@@ -378,7 +380,7 @@ fun S3Tab(
                                         restoringItemId = restoreItem.displayName
                                         runCatching {
                                             vm.restoreFromS3(item = restoreItem)
-                                            toaster.show(
+                                            toaster.showMood(
                                                 context.getString(R.string.backup_page_restore_success),
                                                 type = ToastType.Success
                                             )
@@ -386,7 +388,7 @@ fun S3Tab(
                                             onShowRestartDialog()
                                         }.onFailure { err ->
                                             err.printStackTrace()
-                                            toaster.show(
+                                            toaster.showMood(
                                                 context.getString(
                                                     R.string.backup_page_restore_failed,
                                                     err.message ?: ""

@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -129,8 +128,8 @@ internal fun BubbleStickerFrame(
 }
 
 /**
- * 编辑器里可交互的预览贴纸：点选、单指拖动位置、拖右下角手柄缩放。
- * 点空白处取消选择由外层的预览区域处理。外层额外留白，确保手柄和溢出的贴纸都能点到。
+ * 编辑器里可交互的预览贴纸：点选、单指拖动位置。大小用旁边滑杆调整。
+ * 点空白处取消选择由外层的预览区域处理。外层额外留白，溢出的贴纸也能点到。
  */
 @Composable
 internal fun EditableBubbleStickerFrame(
@@ -234,45 +233,6 @@ internal fun EditableBubbleStickerFrame(
                         .padding(4.dp),
                 )
 
-                if (selected) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .offset(x = 2.dp, y = 2.dp)
-                            .size(22.dp)
-                            .pointerInput(side, bubbleSize) {
-                                detectDragGestures(
-                                    onDragStart = { currentOnSelect(side) },
-                                    onDrag = { change, dragAmount ->
-                                        change.consume()
-                                        val config = currentSticker
-                                        val delta = (dragAmount.x + dragAmount.y) /
-                                            (2f * density.density * BubbleStickerConfig.BASE_SIZE_DP)
-                                        currentOnChange(
-                                            side,
-                                            config.copy(sizeScale = config.sizeScale + delta).normalized(),
-                                        )
-                                    },
-                                )
-                            }
-                            .semantics { contentDescription = "拖动调整贴纸大小" },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(14.dp)
-                                .background(Color.White, CircleShape)
-                                .border(1.dp, accent, CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(5.dp)
-                                    .background(accent, CircleShape),
-                            )
-                        }
-                    }
-                }
             }
         }
     }

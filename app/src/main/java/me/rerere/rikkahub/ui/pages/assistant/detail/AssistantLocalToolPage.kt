@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.assistant.detail
 
+import me.rerere.rikkahub.ui.context.showMood
+
 import android.Manifest
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -103,7 +105,7 @@ private fun AssistantLocalToolContent(
 
     fun toggleLocalTool(option: LocalToolOption, enabled: Boolean) {
         if (enabled && option == LocalToolOption.ScreenTime && !context.hasUsageStatsPermission()) {
-            toaster.show(message = permissionRequiredText, type = ToastType.Warning)
+            toaster.showMood(message = permissionRequiredText, type = ToastType.Warning)
             context.openUsageAccessSettings()
         }
         if (enabled && option == LocalToolOption.Calendar && !calendarPermissionState.allPermissionsGranted) {

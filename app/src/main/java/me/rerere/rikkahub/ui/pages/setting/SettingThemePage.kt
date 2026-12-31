@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.setting
 
+import me.rerere.rikkahub.ui.context.showMood
+
 import android.content.ClipData
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -233,7 +235,7 @@ fun SettingThemePage(vm: SettingVM = koinViewModel()) {
                                     ClipEntry(ClipData.newPlainText("theme", json))
                                 )
                             }
-                            toaster.show(exportSuccessMsg, type = ToastType.Success)
+                            toaster.showMood(exportSuccessMsg, type = ToastType.Success)
                         },
                         onEdit = {
                             editingTheme = theme
@@ -281,7 +283,7 @@ fun SettingThemePage(vm: SettingVM = koinViewModel()) {
                     )
                 )
                 showImportDialog = false
-                toaster.show(importSuccessMsg, type = ToastType.Success)
+                toaster.showMood(importSuccessMsg, type = ToastType.Success)
             }
         )
     }

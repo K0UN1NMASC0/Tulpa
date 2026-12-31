@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.setting
 
+import me.rerere.rikkahub.ui.context.showMood
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -209,7 +211,7 @@ fun SettingPreferencesBeautifyPage(vm: SettingVM = koinViewModel()) {
                     )
                 )
                 pendingCustomPresetDelete = null
-                toaster.show("已删除预设「${preset.name}」", type = ToastType.Success)
+                toaster.showMood("已删除预设「${preset.name}」", type = ToastType.Success)
             },
         )
     }

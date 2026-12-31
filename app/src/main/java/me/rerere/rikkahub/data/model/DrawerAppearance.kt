@@ -37,10 +37,17 @@ data class DrawerAppearance(
     val backgroundColor: Long? = null,
     val textColor: Long? = null,
     val borderColor: Long? = null,
+    /** 卧室（线下暗色）独立的一套配色；null 时使用内置的暗夜玫瑰色。 */
+    val darkBackgroundColor: Long? = null,
+    val darkTextColor: Long? = null,
+    val darkBorderColor: Long? = null,
     val borderWidthDp: Float = 0f,
     val cornerRadiusDp: Float = 22f,
     val opacity: Float = 1f,
+    /** 客厅（正常亮色）贴纸。 */
     val stickers: List<DrawerSticker> = emptyList(),
+    /** 卧室（线下暗色）独立贴纸，坐标同样相对整张卡片。 */
+    val darkStickers: List<DrawerSticker> = emptyList(),
     val presetId: String = DEFAULT_PRESET_ID,
 ) {
     fun normalized(): DrawerAppearance = copy(
@@ -48,19 +55,26 @@ data class DrawerAppearance(
         borderWidthDp = borderWidthDp.coerceIn(0f, 6f),
         cornerRadiusDp = cornerRadiusDp.coerceIn(0f, 36f),
         opacity = opacity.coerceIn(0.15f, 1f),
-        stickers = stickers
-            .asSequence()
-            .filter { it.imagePath.isNotBlank() }
-            .take(MAX_STICKERS)
-            .map { it.normalized() }
-            .toList(),
+        stickers = normalizeStickers(stickers),
+        darkStickers = normalizeStickers(darkStickers),
     )
+
+    fun stickersFor(dark: Boolean): List<DrawerSticker> = if (dark) darkStickers else stickers
+
+    fun withStickersFor(dark: Boolean, value: List<DrawerSticker>): DrawerAppearance =
+        if (dark) copy(darkStickers = value) else copy(stickers = value)
 
     companion object {
         const val DEFAULT_PRESET_ID = "default"
         const val CUSTOM_PRESET_ID = "custom"
         const val MAX_STICKERS = 24
         val DEFAULT = DrawerAppearance()
+        private fun normalizeStickers(stickers: List<DrawerSticker>): List<DrawerSticker> =
+            stickers.asSequence()
+                .filter { it.imagePath.isNotBlank() }
+                .take(MAX_STICKERS)
+                .map { it.normalized() }
+                .toList()
     }
 }
 
@@ -71,4 +85,3 @@ data class DrawerAppearancePreset(
     val name: String,
     val appearance: DrawerAppearance,
 )
-

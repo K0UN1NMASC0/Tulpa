@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.setting
 
+import me.rerere.rikkahub.ui.context.showMood
+
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Package01
 import me.rerere.hugeicons.stroke.Connect
@@ -233,7 +235,7 @@ fun SettingProviderDetailPage(id: Uuid, vm: SettingVM = koinViewModel()) {
                         provider = provider,
                         onEdit = {
                             onEdit(it)
-                            toaster.show(
+                            toaster.showMood(
                                 context.getString(R.string.setting_provider_page_save_success),
                                 type = ToastType.Success
                             )

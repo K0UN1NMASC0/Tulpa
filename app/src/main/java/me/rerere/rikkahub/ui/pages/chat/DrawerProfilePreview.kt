@@ -6,7 +6,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -59,6 +58,7 @@ import me.rerere.rikkahub.data.model.Avatar
 import me.rerere.rikkahub.data.model.DrawerAppearance
 import me.rerere.rikkahub.data.model.DrawerSticker
 import me.rerere.rikkahub.ui.components.ui.UIAvatar
+import me.rerere.rikkahub.ui.theme.OfflineRosePalette
 import kotlin.time.Clock
 import java.io.File
 
@@ -93,14 +93,39 @@ internal fun DrawerProfilePreview(
     selectedStickerId: String? = null,
     onSelectSticker: (String?) -> Unit = {},
     onStickerChange: (DrawerSticker) -> Unit = {},
+    dark: Boolean = LocalOfflineChat.current,
 ) {
     val config = remember(appearance) { appearance.normalized() }
     val shape = RoundedCornerShape(config.cornerRadiusDp.dp)
-    val backgroundColor = config.backgroundColor?.let { Color(it.toInt()) }
-        ?: MaterialTheme.colorScheme.surfaceContainerLow
-    val primaryText = config.textColor?.let { Color(it.toInt()) } ?: DrawerTextStrong
-    val secondaryText = config.textColor?.let { Color(it.toInt()).copy(alpha = 0.8f) } ?: DrawerTextWeak
-    val accent = config.textColor?.let { Color(it.toInt()).copy(alpha = 0.9f) } ?: DrawerAccent
+    val backgroundColor = if (dark) {
+        config.darkBackgroundColor?.let { Color(it.toInt()) } ?: Color(0xF5241722)
+    } else {
+        config.backgroundColor?.let { Color(it.toInt()) } ?: MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val primaryText = if (dark) {
+        config.darkTextColor?.let { Color(it.toInt()) } ?: Color(0xFFF7E6EE)
+    } else {
+        config.textColor?.let { Color(it.toInt()) } ?: DrawerTextStrong
+    }
+    val secondaryText = if (dark) {
+        (config.darkTextColor?.let { Color(it.toInt()) } ?: Color(0xFFD8B8C8)).copy(alpha = 0.82f)
+    } else {
+        config.textColor?.let { Color(it.toInt()).copy(alpha = 0.8f) } ?: DrawerTextWeak
+    }
+    val accent = if (dark) {
+        (config.darkTextColor?.let { Color(it.toInt()) } ?: Color(0xFFE3B0C5)).copy(alpha = 0.9f)
+    } else {
+        config.textColor?.let { Color(it.toInt()).copy(alpha = 0.9f) } ?: DrawerAccent
+    }
+    val backing = if (dark) Color(0xD1261823) else DrawerBacking
+    val borderColor = if (dark) {
+        config.darkBorderColor?.let { Color(it.toInt()) } ?: OfflineRosePalette.GlassBorder
+    } else {
+        config.borderColor?.let { Color(it.toInt()) }
+    }
+    val borderWidth = config.borderWidthDp
+    // 客厅与卧室各用各的一套贴纸；未加过卧室贴纸时卧室不会意外继承客厅那一套。
+    val stickers = config.stickersFor(dark)
 
     BoxWithConstraints(
         modifier = modifier
@@ -141,11 +166,11 @@ internal fun DrawerProfilePreview(
                 }
             }
 
-            if (config.borderWidthDp > 0f && config.borderColor != null) {
+            if (borderWidth > 0f && borderColor != null) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .border(config.borderWidthDp.dp, Color(config.borderColor.toInt()), cardShape),
+                        .border(borderWidth.dp, borderColor, cardShape),
                 )
             }
 
@@ -163,25 +188,36 @@ internal fun DrawerProfilePreview(
                 )
             }
 
-            // 白瓷盘保留为背景层；内容整体垂直居中，头像在上、名字与纪念日紧随其下。
-            Box(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .width(plateWidth)
-                    .height(plateHeight),
-            ) {
-                Image(
-                    painter = painterResource(R.drawable.plate_1),
-                    contentDescription = null,
-                    modifier = Modifier.matchParentSize(),
-                    contentScale = ContentScale.FillBounds,
-                )
+            // 客厅保留奶白瓷盘；卧室换成暗色半透明圆角底，避免亮白块刺眼。
+            if (!dark) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .width(plateWidth)
+                        .height(plateHeight),
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.plate_1),
+                        contentDescription = null,
+                        modifier = Modifier.matchParentSize(),
+                        contentScale = ContentScale.FillBounds,
+                    )
+                }
             }
 
             Column(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .padding(horizontal = 12.dp),
+                    .then(if (dark) Modifier.width(plateWidth) else Modifier)
+                    .then(
+                        if (dark) {
+                            Modifier
+                                .background(backing, RoundedCornerShape(26.dp))
+                                .padding(horizontal = 12.dp, vertical = 14.dp)
+                        } else {
+                            Modifier.padding(horizontal = 12.dp)
+                        }
+                    ),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(0.dp),
             ) {
@@ -189,7 +225,7 @@ internal fun DrawerProfilePreview(
                     horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    DrawerBorderedAvatar(Modifier.size(avatarSize)) {
+                    DrawerBorderedAvatar(Modifier.size(avatarSize), dark = dark) {
                         UIAvatar(
                             name = assistantName,
                             value = assistantAvatar,
@@ -198,7 +234,7 @@ internal fun DrawerProfilePreview(
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
-                    DrawerBorderedAvatar(Modifier.size(avatarSize)) {
+                    DrawerBorderedAvatar(Modifier.size(avatarSize), dark = dark) {
                         UIAvatar(
                             name = userName,
                             value = userAvatar,
@@ -212,7 +248,7 @@ internal fun DrawerProfilePreview(
                 Column(
                     modifier = Modifier
                         .clip(RoundedCornerShape(14.dp))
-                        .background(DrawerBacking)
+                        .background(backing)
                         .padding(horizontal = 8.dp, vertical = 3.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(0.dp),
@@ -248,7 +284,7 @@ internal fun DrawerProfilePreview(
                 }
             }
 
-            config.stickers.forEachIndexed { index, sticker ->
+            stickers.forEachIndexed { index, sticker ->
                 val selected = editable && selectedStickerId == sticker.id
                 DrawerStickerLayer(
                     sticker = sticker,
@@ -281,19 +317,28 @@ internal fun DrawerProfilePreview(
 @Composable
 private fun DrawerBorderedAvatar(
     modifier: Modifier = Modifier,
+    dark: Boolean = false,
     content: @Composable () -> Unit,
 ) {
+    val shadowColor = if (dark) Color(0x770D0710) else DrawerAvatarShadow
     Box(
         modifier = modifier
             .shadow(
-                elevation = 8.dp,
+                elevation = if (dark) 5.dp else 8.dp,
                 shape = CircleShape,
                 clip = false,
-                ambientColor = DrawerAvatarShadow,
-                spotColor = DrawerAvatarShadow,
+                ambientColor = shadowColor,
+                spotColor = shadowColor,
             )
             .clip(CircleShape)
-            .background(Color.White)
+            .background(if (dark) Color(0xFF352433) else Color.White)
+            .then(
+                if (dark) {
+                    Modifier.border(1.dp, OfflineRosePalette.GlassBorder, CircleShape)
+                } else {
+                    Modifier
+                }
+            )
             .padding(2.5.dp)
             .clip(CircleShape),
         contentAlignment = Alignment.Center,
@@ -323,7 +368,6 @@ private fun DrawerStickerLayer(
     val currentSticker by rememberUpdatedState(sticker)
     val currentOnChange by rememberUpdatedState(onChange)
     val currentOnSelect by rememberUpdatedState(onSelect)
-    val density = LocalDensity.current
 
     Box(
         modifier = Modifier
@@ -367,43 +411,6 @@ private fun DrawerStickerLayer(
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Fit,
         )
-        if (editable && selected) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .size(24.dp)
-                    .pointerInput(sticker.id, widthPx) {
-                        detectDragGestures(
-                            onDragStart = { currentOnSelect() },
-                            onDrag = { change, dragAmount ->
-                                change.consume()
-                                val config = currentSticker
-                                val delta = (dragAmount.x + dragAmount.y) /
-                                    (2f * with(density) { cardWidth.toPx() })
-                                currentOnChange(
-                                    config.copy(
-                                        sizeFraction = (config.sizeFraction + delta).coerceIn(
-                                            DrawerSticker.MIN_SIZE_FRACTION,
-                                            DrawerSticker.MAX_SIZE_FRACTION,
-                                        )
-                                    )
-                                )
-                            },
-                        )
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(15.dp)
-                        .background(Color.White, CircleShape)
-                        .border(1.dp, accent, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(Modifier.size(5.dp).background(accent, CircleShape))
-                }
-            }
-        }
     }
 }
 
