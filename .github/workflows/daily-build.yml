@@ -123,7 +123,8 @@ jobs:
             --tests "me.rerere.rikkahub.data.model.FavoriteLegacyRecoveryTest" \
             --tests "me.rerere.rikkahub.ui.pages.chat.ConversationListPlaceholderTest" \
             --tests "me.rerere.rikkahub.data.repository.MessageNodePageLoaderTest" \
-            --tests "me.rerere.rikkahub.data.model.BubblePresetTest"
+            --tests "me.rerere.rikkahub.data.model.BubblePresetTest" \
+            --tests "me.rerere.rikkahub.data.model.DrawerAppearanceTest"
           ./gradlew :ai:testDebugUnitTest --no-configuration-cache \
             --tests "me.rerere.ai.provider.providers.ClaudeProviderPromptCacheTest"
 
