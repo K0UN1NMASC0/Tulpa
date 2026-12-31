@@ -386,7 +386,7 @@ fun OfflineModeHeader(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = "回到线上",
+                        text = "回到客厅",
                         fontSize = 11.5.sp,
                         letterSpacing = 0.8.sp,
                         fontWeight = FontWeight.SemiBold,

@@ -128,6 +128,7 @@ import me.rerere.rikkahub.ui.pages.setting.SettingSpeechPage
 import me.rerere.rikkahub.ui.pages.setting.SettingWebPage
 import me.rerere.rikkahub.ui.pages.share.handler.ShareHandlerPage
 import me.rerere.rikkahub.ui.pages.avatarframe.AvatarFrameEditorPage
+import me.rerere.rikkahub.ui.pages.chat.DrawerAppearancePage
 import me.rerere.rikkahub.ui.pages.stats.StatsPage
 import me.rerere.rikkahub.ui.pages.voice.VoiceArchivePage
 import me.rerere.rikkahub.ui.pages.translator.TranslatorPage
@@ -562,6 +563,10 @@ class RouteActivity : ComponentActivity() {
                             entry<Screen.AvatarFrameEditor> { key ->
                                 AvatarFrameEditorPage(target = key.target)
                             }
+
+                            entry<Screen.DrawerAppearance> {
+                                DrawerAppearancePage()
+                            }
                         }
                     )
                     if (BuildConfig.DEBUG) {
@@ -782,4 +787,7 @@ sealed interface Screen : NavKey {
 
     @Serializable
     data class AvatarFrameEditor(val target: String = "user") : Screen
+
+    @Serializable
+    data object DrawerAppearance : Screen
 }

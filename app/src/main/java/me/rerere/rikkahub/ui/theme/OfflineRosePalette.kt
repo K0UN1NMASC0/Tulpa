@@ -37,13 +37,12 @@ object OfflineRosePalette {
     val TranslationText = Color(0xFFD8B8C8)
     val BubbleDivider = Color(0x29F0B2C8)
     val VoiceButtonFill = Color(0xFFF4D9E3)
-    val VoiceButtonIcon = Color(0xFF8C4561)
+    val VoiceButtonIcon = Color(0xFFB27288)
     val VoiceAction = Color(0xFFDDAFC2)
     val VoiceFavorite = Color(0xFFFFD0DF)
 
     // ---- 旁白/叙述（非对白）：更轻，不抢对白 ----
     val NarrationFill = Color(0x61261824)
-    val NarrationBar = Color(0x52F0B2C8)
     val NarrationText = Color(0xFFC9ABC0)
 
     // ---- 顶部三枚胶囊按钮 ----

@@ -93,6 +93,7 @@ import androidx.compose.foundation.layout.height
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.datastore.GlassStyle
 import me.rerere.rikkahub.data.datastore.Settings
+import me.rerere.rikkahub.data.datastore.effectiveDrawerAppearance
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.model.Folder
@@ -258,35 +259,16 @@ fun ChatDrawerContent(
                 onClick = { navController.navigate(Screen.Backup) },
             )
 
-            // 头像卡片：盘子垫在下面，助手和用户两个头像并排坐在盘子上
-            DrawerProfileCard(
+            // 资料卡：整卡点进绘制工坊。这里和工坊的实时预览用的是同一件组件。
+            DrawerProfilePreview(
                 assistantName = settings.getCurrentAssistant().name.ifBlank { "Koun" },
                 assistantAvatar = settings.getCurrentAssistant().avatar,
                 userName = settings.displaySetting.userNickname.ifBlank { stringResource(R.string.user_default_name) },
                 userAvatar = settings.displaySetting.userAvatar,
-                onUpdateUserAvatar = { newAvatar ->
-                    vm.updateSettings(
-                        settings.copy(
-                            displaySetting = settings.displaySetting.copy(
-                                userAvatar = newAvatar
-                            )
-                        )
-                    )
-                },
-                onEditNickname = { nicknameEditState.open(settings.displaySetting.userNickname) },
-                // 编辑助手改到助手头像上（洛卡 2026-12-12：删掉下面那个旧快捷入口）
-                onEditAssistant = {
-                    navController.navigate(
-                        Screen.AssistantDetail(id = settings.getCurrentAssistant().id.toString())
-                    )
-                },
                 anniversaryDate = settings.anniversaryDate,
                 onAnniversarySet = { date -> vm.updateSettings(settings.copy(anniversaryDate = date)) },
-                profileImage = settings.displaySetting.drawerProfileImage,
-                onPickProfileImage = {
-                    profileImagePicker.launch(arrayOf("image/*"))
-                },
-                showUserAvatarEditBadge = false,
+                appearance = settings.displaySetting.effectiveDrawerAppearance(),
+                onClick = { navController.navigate(Screen.DrawerAppearance) },
             )
 
             DrawerActions(navController = navController)

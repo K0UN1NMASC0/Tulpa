@@ -10,7 +10,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,6 +46,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.draw.offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -71,7 +71,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /** 语音条的静态波形：高度错落，播放时才轻微律动。 */
-private val VoiceWaveBars = listOf(7f, 11f, 17f, 9f, 15f, 12f, 18f, 8f, 14f, 10f, 16f, 7f)
+private val VoiceWaveBars = listOf(6f, 9f, 14f, 8f, 12f, 10f, 15f, 7f, 12f, 9f, 13f, 6f)
 
 /**
  * A voice playback bubble rendered below the main chat bubble.
@@ -176,7 +176,7 @@ fun VoiceBubble(
             border = bubbleBorder,
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -187,7 +187,6 @@ fun VoiceBubble(
                             .size(28.dp)
                             .clip(CircleShape)
                             .background(playFill)
-                            .border(1.dp, playIcon.copy(alpha = 0.22f), CircleShape)
                             .clickable { handlePlay() }
                             .semantics {
                                 contentDescription = when {
@@ -208,7 +207,7 @@ fun VoiceBubble(
                             VoicePlayGlyph(
                                 isPlaying = isPlaying,
                                 color = playIcon,
-                                modifier = Modifier.size(15.dp),
+                                modifier = Modifier.size(13.dp).offset(x = 1.dp),
                             )
                         }
                     }
@@ -330,16 +329,16 @@ private fun VoicePlayGlyph(
             )
         } else {
             val triangle = Path().apply {
-                moveTo(size.width * 0.30f, size.height * 0.18f)
-                lineTo(size.width * 0.80f, size.height * 0.50f)
-                lineTo(size.width * 0.30f, size.height * 0.82f)
+                moveTo(size.width * 0.25f, size.height * 0.19f)
+                lineTo(size.width * 0.84f, size.height * 0.50f)
+                lineTo(size.width * 0.25f, size.height * 0.81f)
                 close()
             }
             drawPath(triangle, color = color)
             drawPath(
                 path = triangle,
                 color = color,
-                style = Stroke(width = size.minDimension * 0.18f, join = StrokeJoin.Round),
+                style = Stroke(width = size.minDimension * 0.16f, join = StrokeJoin.Round),
             )
         }
     }
@@ -388,12 +387,12 @@ private fun VoiceWaveform(
         modifier = modifier,
         contentAlignment = Alignment.CenterStart,
     ) {
-        val barCount = ((maxWidth.value + 3f) / 6f).toInt().coerceIn(4, VoiceWaveBars.size)
+        val barCount = ((maxWidth.value + 2.5f) / 5f).toInt().coerceIn(4, VoiceWaveBars.size)
         val bars = VoiceWaveBars.take(barCount)
         val transition = rememberInfiniteTransition(label = "voice-wave")
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.5.dp),
         ) {
             bars.forEachIndexed { index, baseHeight ->
                 val factor by transition.animateFloat(
@@ -407,7 +406,7 @@ private fun VoiceWaveform(
                 )
                 Box(
                     modifier = Modifier
-                        .width(3.dp)
+                        .width(2.5.dp)
                         .height((if (active) baseHeight * factor else baseHeight).dp)
                         .clip(RoundedCornerShape(50))
                         .background(color),

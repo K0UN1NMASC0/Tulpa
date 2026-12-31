@@ -1023,20 +1023,13 @@ private fun RenderAiTextSegment(
         }
     }
     if (narration) {
-        // 线下旁白：轻底、左侧细线，没有对话气泡的边框和贴纸。
+        // 线下旁白：只留一层轻底，不用竖线或对话气泡的边框，和正式对白区分开。
         Box(
             modifier = Modifier
                 .animateContentSize()
                 .clip(RoundedCornerShape(10.dp))
                 .background(OfflineRosePalette.NarrationFill)
-                .drawBehind {
-                    drawRect(
-                        color = OfflineRosePalette.NarrationBar,
-                        topLeft = Offset.Zero,
-                        size = Size(2.dp.toPx(), size.height),
-                    )
-                }
-                .padding(start = 11.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
+                .padding(horizontal = 11.dp, vertical = 7.dp),
         ) {
             content()
         }

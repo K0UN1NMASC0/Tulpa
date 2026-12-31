@@ -40,6 +40,8 @@ import me.rerere.rikkahub.data.model.Avatar
 import me.rerere.rikkahub.data.model.AvatarFrame
 import me.rerere.rikkahub.data.model.BubbleColorConfig
 import me.rerere.rikkahub.data.model.BubblePreset
+import me.rerere.rikkahub.data.model.DrawerAppearance
+import me.rerere.rikkahub.data.model.DrawerAppearancePreset
 import me.rerere.rikkahub.data.model.InjectionPosition
 import me.rerere.rikkahub.data.model.Lorebook
 import me.rerere.rikkahub.data.model.PromptInjection
@@ -612,6 +614,10 @@ data class DisplaySetting(
     val userNickname: String = "",
     /** 侧栏头像卡片的自定义背景图片（本地 URI，空字符串表示使用默认样式） */
     val drawerProfileImage: String = "",
+    /** 侧栏顶部资料卡的可视化外观：背景、配色、圆角、描边与贴纸 */
+    val drawerAppearance: DrawerAppearance = DrawerAppearance.DEFAULT,
+    /** 用户在侧栏卡片工坊里保存的外观预设 */
+    val customDrawerAppearances: List<DrawerAppearancePreset> = emptyList(),
     /** 输入框桌宠角色：kk = KK 棕兔，luoka = 洛卡粉兔 */
     val inputPetType: String = "kk",
     val useAppIconStyleLoadingIndicator: Boolean = true,
@@ -678,6 +684,19 @@ fun DisplaySetting.normalizedReplyBubbleSpacing(): Int = replyBubbleSpacing.coer
     DisplaySetting.MIN_REPLY_BUBBLE_SPACING_DP,
     DisplaySetting.MAX_REPLY_BUBBLE_SPACING_DP,
 )
+
+/**
+ * 新版的完整外观优先；只有用户从未改过新版配置且旧版存过背景图时才回退到旧字段，
+ * 这样升级后不会丢失老用户原来的自定义背景。
+ */
+fun DisplaySetting.effectiveDrawerAppearance(): DrawerAppearance {
+    val appearance = drawerAppearance.normalized()
+    return if (appearance == DrawerAppearance.DEFAULT && drawerProfileImage.isNotBlank()) {
+        appearance.copy(backgroundImage = drawerProfileImage)
+    } else {
+        appearance
+    }
+}
 
 @Serializable
 data class WebDavConfig(
