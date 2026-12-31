@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.backup.tabs
 
+import me.rerere.rikkahub.ui.context.showMood
+
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.View
 import me.rerere.hugeicons.stroke.ViewOff
@@ -235,13 +237,13 @@ fun WebDavTab(
                     scope.launch {
                         try {
                             vm.testWebDav()
-                            toaster.show(
+                            toaster.showMood(
                                 context.getString(R.string.backup_page_connection_success),
                                 type = ToastType.Success
                             )
                         } catch (e: Exception) {
                             e.printStackTrace()
-                            toaster.show(
+                            toaster.showMood(
                                 context.getString(
                                     R.string.backup_page_connection_failed,
                                     e.message ?: ""
@@ -269,13 +271,13 @@ fun WebDavTab(
                         runCatching {
                             vm.backup()
                             vm.loadBackupFileItems()
-                            toaster.show(
+                            toaster.showMood(
                                 context.getString(R.string.backup_page_backup_success),
                                 type = ToastType.Success
                             )
                         }.onFailure {
                             it.printStackTrace()
-                            toaster.show(
+                            toaster.showMood(
                                 it.message ?: context.getString(R.string.backup_page_unknown_error),
                                 type = ToastType.Error
                             )
@@ -337,14 +339,14 @@ fun WebDavTab(
                                     scope.launch {
                                         runCatching {
                                             vm.deleteWebDavBackupFile(item)
-                                            toaster.show(
+                                            toaster.showMood(
                                                 context.getString(R.string.backup_page_delete_success),
                                                 type = ToastType.Success
                                             )
                                             vm.loadBackupFileItems()
                                         }.onFailure { err ->
                                             err.printStackTrace()
-                                            toaster.show(
+                                            toaster.showMood(
                                                 context.getString(
                                                     R.string.backup_page_delete_failed,
                                                     err.message ?: ""
@@ -359,7 +361,7 @@ fun WebDavTab(
                                         restoringItemId = restoreItem.displayName
                                         runCatching {
                                             vm.restore(item = restoreItem)
-                                            toaster.show(
+                                            toaster.showMood(
                                                 context.getString(R.string.backup_page_restore_success),
                                                 type = ToastType.Success
                                             )
@@ -367,7 +369,7 @@ fun WebDavTab(
                                             onShowRestartDialog()
                                         }.onFailure { err ->
                                             err.printStackTrace()
-                                            toaster.show(
+                                            toaster.showMood(
                                                 context.getString(
                                                     R.string.backup_page_restore_failed,
                                                     err.message ?: ""

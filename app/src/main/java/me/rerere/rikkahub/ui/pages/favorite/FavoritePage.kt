@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.favorite
 
+import me.rerere.rikkahub.ui.context.withUiMood
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -127,7 +129,7 @@ fun FavoritePage(vm: FavoriteVM = koinViewModel()) {
             val entity = vm.getEntityByRefKey(item.refKey) ?: return@launch
             vm.removeFavorite(item.refKey)
             val result = snackbarHostState.showSnackbar(
-                message = removedText,
+                message = removedText.withUiMood(),
                 actionLabel = undoText,
                 withDismissAction = true,
             )
@@ -203,7 +205,7 @@ fun FavoritePage(vm: FavoriteVM = koinViewModel()) {
 
                                             FavoriteOriginalTarget.Missing ->
                                                 snackbarHostState.showSnackbar(
-                                                    "原对话已不在本地，当前展示的是收藏快照"
+                                                    "原对话已不在本地，当前展示的是收藏快照".withUiMood(warning = true)
                                                 )
                                         }
                                     }

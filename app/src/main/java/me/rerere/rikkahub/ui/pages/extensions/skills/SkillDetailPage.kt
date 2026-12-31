@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.extensions.skills
 
+import me.rerere.rikkahub.ui.context.showMood
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -134,7 +136,7 @@ fun SkillDetailPage(skillName: String) {
             onConfirm = { content ->
                 vm.saveFile(skillFile.relativePath, content) { error ->
                     if (error == null) editingFile = null
-                    else toaster.show(error)
+                    else toaster.showMood(error)
                 }
             },
         )
@@ -146,7 +148,7 @@ fun SkillDetailPage(skillName: String) {
             onConfirm = { fileName, content ->
                 vm.saveFile(fileName, content) { error ->
                     if (error == null) showAddDialog = false
-                    else toaster.show(error)
+                    else toaster.showMood(error)
                 }
             },
         )
@@ -160,7 +162,7 @@ fun SkillDetailPage(skillName: String) {
         onConfirm = {
             deleteTarget?.let { skillFile ->
                 vm.deleteFile(skillFile) { success ->
-                    if (!success) toaster.show(deleteFailedMsg)
+                    if (!success) toaster.showMood(deleteFailedMsg)
                 }
             }
             deleteTarget = null

@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.setting
 
+import me.rerere.rikkahub.ui.context.showMood
+
 import android.net.Uri
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Camera01
@@ -270,7 +272,7 @@ private fun RecommendProviderButton(
                         provider = provider,
                         onAdd = {
                             onAdd(provider)
-                            toaster.show(
+                            toaster.showMood(
                                 importSuccessMessage,
                                 type = ToastType.Success
                             )
@@ -466,7 +468,7 @@ private fun handleQRResult(
     runCatching {
         when (result) {
             is QRResult.QRError -> {
-                toaster.show(
+                toaster.showMood(
                     context.getString(
                         R.string.setting_provider_page_scan_error,
                         result
@@ -475,7 +477,7 @@ private fun handleQRResult(
             }
 
             QRResult.QRMissingPermission -> {
-                toaster.show(
+                toaster.showMood(
                     context.getString(R.string.setting_provider_page_no_permission),
                     type = ToastType.Error
                 )
@@ -484,7 +486,7 @@ private fun handleQRResult(
             is QRResult.QRSuccess -> {
                 val setting = decodeProviderSetting(result.content.rawValue ?: "")
                 onAdd(setting)
-                toaster.show(
+                toaster.showMood(
                     context.getString(R.string.setting_provider_page_import_success),
                     type = ToastType.Success
                 )
@@ -493,7 +495,7 @@ private fun handleQRResult(
             QRResult.QRUserCanceled -> {}
         }
     }.onFailure { error ->
-        toaster.show(
+        toaster.showMood(
             context.getString(R.string.setting_provider_page_qr_decode_failed, error.message ?: ""),
             type = ToastType.Error
         )
@@ -511,7 +513,7 @@ private fun handleImageQRCode(
         val qrContent = ImageUtils.decodeQRCodeFromUri(context, uri)
 
         if (qrContent.isNullOrEmpty()) {
-            toaster.show(
+            toaster.showMood(
                 context.getString(R.string.setting_provider_page_no_qr_found),
                 type = ToastType.Error
             )
@@ -520,12 +522,12 @@ private fun handleImageQRCode(
 
         val setting = decodeProviderSetting(qrContent)
         onAdd(setting)
-        toaster.show(
+        toaster.showMood(
             context.getString(R.string.setting_provider_page_import_success),
             type = ToastType.Success
         )
     }.onFailure { error ->
-        toaster.show(
+        toaster.showMood(
             context.getString(R.string.setting_provider_page_image_qr_decode_failed, error.message ?: ""),
             type = ToastType.Error
         )

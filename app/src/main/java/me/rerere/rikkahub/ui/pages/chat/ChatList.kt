@@ -252,11 +252,18 @@ private fun ChatListNormal(
 
     // 对话大小警告对话框
     val sizeInfo = rememberConversationSizeInfo(conversation)
-    var showSizeWarningDialog by rememberSaveable(conversation.id) { mutableStateOf(true) }
+    val warningContext = LocalContext.current.applicationContext
+    val conversationId = conversation.id.toString()
+    var showSizeWarningDialog by rememberSaveable(conversationId) {
+        mutableStateOf(!isConversationSizeWarningDismissed(warningContext, conversationId))
+    }
     if (sizeInfo.showWarning && showSizeWarningDialog) {
         ConversationSizeWarningDialog(
             sizeInfo = sizeInfo,
-            onDismiss = { showSizeWarningDialog = false }
+            onDismiss = {
+                showSizeWarningDialog = false
+                markConversationSizeWarningDismissed(warningContext, conversationId)
+            }
         )
     }
 

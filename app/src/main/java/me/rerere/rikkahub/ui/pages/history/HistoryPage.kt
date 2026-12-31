@@ -53,6 +53,7 @@ import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.context.LocalNavController
+import me.rerere.rikkahub.ui.context.withUiMood
 import me.rerere.rikkahub.utils.navigateToChatPage
 import me.rerere.rikkahub.utils.plus
 import me.rerere.rikkahub.utils.toLocalDateTime
@@ -119,7 +120,7 @@ fun HistoryPage(vm: HistoryVM = koinViewModel()) {
                             val fullConversation = vm.getFullConversation(conversation.id) ?: conversation
                             vm.deleteConversation(conversation)
                             val result = snackbarHostState.showSnackbar(
-                                message = snackMessageDeleted,
+                                message = snackMessageDeleted.withUiMood(),
                                 actionLabel = snackMessageUndo,
                                 withDismissAction = true,
                             )
@@ -141,7 +142,7 @@ fun HistoryPage(vm: HistoryVM = koinViewModel()) {
         AlertDialog(
             onDismissRequest = { showDeleteAllDialog = false },
             title = { Text(stringResource(R.string.history_page_delete_all_conversations)) },
-            text = { Text(stringResource(R.string.history_page_delete_all_confirmation)) },
+            text = { Text(stringResource(R.string.history_page_delete_all_confirmation).withUiMood(warning = true)) },
             confirmButton = {
                 TextButton(
                     onClick = {

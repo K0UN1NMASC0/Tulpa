@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.imggen
 
+import me.rerere.rikkahub.ui.context.showMood
+
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -255,7 +257,7 @@ private fun ImageGenScreen(
 
     LaunchedEffect(error) {
         error?.let { errorMessage ->
-            toaster.show(message = errorMessage, type = ToastType.Error)
+            toaster.showMood(message = errorMessage, type = ToastType.Error)
             vm.clearError()
         }
     }
@@ -608,7 +610,7 @@ private fun ImageGalleryScreen(
                                         IconButton(
                                             onClick = {
                                                 clipboardManager.setText(AnnotatedString(it.prompt))
-                                                toaster.show(
+                                                toaster.showMood(
                                                     message = "Prompt copied to clipboard",
                                                     type = ToastType.Success
                                                 )
@@ -627,12 +629,12 @@ private fun ImageGalleryScreen(
                                                 scope.launch {
                                                     try {
                                                         filesManager.saveMessageImage(context, "file://${it.filePath}")
-                                                        toaster.show(
+                                                        toaster.showMood(
                                                             message = context.getString(R.string.imggen_page_image_saved_success),
                                                             type = ToastType.Success
                                                         )
                                                     } catch (e: Exception) {
-                                                        toaster.show(
+                                                        toaster.showMood(
                                                             message = context.getString(
                                                                 R.string.imggen_page_save_failed,
                                                                 e.message

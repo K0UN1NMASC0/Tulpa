@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.components.ui
 
+import me.rerere.rikkahub.ui.context.showMood
+
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -96,11 +98,11 @@ fun TextArea(
                             ?: error("Failed to read file")
                     }
                     state.setTextAndPlaceCursorAtEnd(content)
-                    toaster.show(context.getString(R.string.text_area_import_success), type = ToastType.Success)
+                    toaster.showMood(context.getString(R.string.text_area_import_success), type = ToastType.Success)
                 } catch (e: Exception) {
                     e.printStackTrace()
                     val errorMessage = e.message ?: context.getString(R.string.text_area_import_failed)
-                    onImportError?.invoke(errorMessage) ?: toaster.show(
+                    onImportError?.invoke(errorMessage) ?: toaster.showMood(
                         message = errorMessage,
                         type = ToastType.Error
                     )

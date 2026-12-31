@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.components.richtext
 
+import me.rerere.rikkahub.ui.context.showMood
+
 import android.graphics.BitmapFactory
 import android.util.Base64
 import android.webkit.JavascriptInterface
@@ -68,13 +70,13 @@ fun Mermaid(
                             e.printStackTrace()
                         }
                     }
-                    toaster.show(
+                    toaster.showMood(
                         context.getString(R.string.mermaid_export_success),
                         type = ToastType.Success
                     )
                 }.onFailure {
                     it.printStackTrace()
-                    toaster.show(
+                    toaster.showMood(
                         context.getString(R.string.mermaid_export_failed),
                         type = ToastType.Error
                     )

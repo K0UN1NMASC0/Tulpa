@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.extensions.skills
 
+import me.rerere.rikkahub.ui.context.showMood
+
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -87,9 +89,9 @@ fun SkillsPage() {
         uri ?: return@rememberLauncherForActivityResult
         vm.importSkillFromFile(context, uri) { success, message ->
             if (success) {
-                toaster.show(context.getString(R.string.skills_page_import_success, message))
+                toaster.showMood(context.getString(R.string.skills_page_import_success, message))
             } else {
-                toaster.show(context.getString(R.string.skills_page_import_failed, message))
+                toaster.showMood(context.getString(R.string.skills_page_import_failed, message))
             }
         }
     }
@@ -192,7 +194,7 @@ fun SkillsPage() {
                 vm.saveSkill(name, content) { success ->
                     showAddDialog = false
                     if (!success) {
-                        toaster.show(context.getString(R.string.skills_page_save_failed))
+                        toaster.showMood(context.getString(R.string.skills_page_save_failed))
                     }
                 }
             },
@@ -206,9 +208,9 @@ fun SkillsPage() {
                 vm.importSkillFromGitHub(repoUrl) { success, message ->
                     showImportDialog = false
                     if (success) {
-                        toaster.show(context.getString(R.string.skills_page_import_success, message))
+                        toaster.showMood(context.getString(R.string.skills_page_import_success, message))
                     } else {
-                        toaster.show(context.getString(R.string.skills_page_import_failed, message))
+                        toaster.showMood(context.getString(R.string.skills_page_import_failed, message))
                     }
                 }
             },

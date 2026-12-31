@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.pages.chat
 
+import android.content.Context
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Alert01
 import androidx.compose.material3.AlertDialog
@@ -10,6 +11,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.res.stringResource
+import me.rerere.rikkahub.ui.context.withUiMood
 import me.rerere.ai.core.MessageRole
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.model.Conversation
@@ -17,6 +19,17 @@ import me.rerere.rikkahub.data.model.Conversation
 // 消息节点数量警告阈值
 const val MESSAGE_NODE_WARNING_THRESHOLD = 768
 const val LAST_ASSISTANT_INPUT_TOKEN_WARNING_THRESHOLD = 300_000
+
+private const val SIZE_WARNING_PREFS = "chat_size_warning_dismissed"
+
+fun isConversationSizeWarningDismissed(context: Context, conversationId: String): Boolean =
+    context.getSharedPreferences(SIZE_WARNING_PREFS, Context.MODE_PRIVATE)
+        .getBoolean(conversationId, false)
+
+fun markConversationSizeWarningDismissed(context: Context, conversationId: String) {
+    context.getSharedPreferences(SIZE_WARNING_PREFS, Context.MODE_PRIVATE)
+        .edit().putBoolean(conversationId, true).apply()
+}
 
 data class ConversationSizeInfo(
     val nodeCount: Int,
@@ -74,7 +87,7 @@ fun ConversationSizeWarningDialog(
             Text(text = stringResource(R.string.chat_size_dialog_title))
         },
         text = {
-            Text(text = stringResource(R.string.chat_size_dialog_content, sizeInfo.nodeCount))
+            Text(text = stringResource(R.string.chat_size_dialog_content, sizeInfo.nodeCount).withUiMood(warning = true))
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {

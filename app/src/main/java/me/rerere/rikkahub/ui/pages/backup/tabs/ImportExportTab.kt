@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.backup.tabs
 
+import me.rerere.rikkahub.ui.context.showMood
+
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.File01
 import me.rerere.hugeicons.stroke.FileImport
@@ -71,13 +73,13 @@ fun ImportExportTab(
                     // 清理临时文件
                     exportFile.delete()
 
-                    toaster.show(
+                    toaster.showMood(
                         context.getString(R.string.backup_page_backup_success),
                         type = ToastType.Success
                     )
                 }.onFailure { e ->
                     e.printStackTrace()
-                    toaster.show(
+                    toaster.showMood(
                         context.getString(R.string.backup_page_restore_failed, e.message ?: ""),
                         type = ToastType.Error
                     )
@@ -151,14 +153,14 @@ fun ImportExportTab(
                         }
                     }
 
-                    toaster.show(
+                    toaster.showMood(
                         context.getString(R.string.backup_page_restore_success),
                         type = ToastType.Success
                     )
                     onShowRestartDialog()
                 }.onFailure { e ->
                     e.printStackTrace()
-                    toaster.show(
+                    toaster.showMood(
                         context.getString(R.string.backup_page_restore_failed, e.message ?: ""),
                         type = ToastType.Error
                     )

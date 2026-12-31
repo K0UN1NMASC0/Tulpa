@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.assistant.detail
 
+import me.rerere.rikkahub.ui.context.showMood
+
 import android.content.Context
 import android.net.Uri
 import android.util.Base64
@@ -86,7 +88,7 @@ private fun SillyTavernImporter(
                         )
                     }.onFailure { exception ->
                         exception.printStackTrace()
-                        toaster.show(exception.message ?: context.getString(R.string.assistant_importer_import_failed))
+                        toaster.showMood(exception.message ?: context.getString(R.string.assistant_importer_import_failed))
                     }
                 } finally {
                     isLoading = false
@@ -112,7 +114,7 @@ private fun SillyTavernImporter(
                         )
                     }.onFailure { exception ->
                         exception.printStackTrace()
-                        toaster.show(exception.message ?: context.getString(R.string.assistant_importer_import_failed))
+                        toaster.showMood(exception.message ?: context.getString(R.string.assistant_importer_import_failed))
                     }
                 } finally {
                     isLoading = false
@@ -283,7 +285,7 @@ private suspend fun importAssistantFromUri(
         onImport(assistant)
     } catch (exception: Exception) {
         exception.printStackTrace()
-        toaster.show(
+        toaster.showMood(
             message = exception.message ?: context.getString(R.string.assistant_importer_import_failed),
             type = ToastType.Error
         )

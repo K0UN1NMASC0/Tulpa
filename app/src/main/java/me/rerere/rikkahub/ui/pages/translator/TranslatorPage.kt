@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.translator
 
+import me.rerere.rikkahub.ui.context.showMood
+
 import android.content.ClipData
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Clipboard
@@ -76,7 +78,7 @@ fun TranslatorPage(vm: TranslatorVM = koinViewModel()) {
     // 处理错误
     LaunchedEffect(Unit) {
         vm.errorFlow.collect { error ->
-            toaster.show(error.message ?: "错误", type = ToastType.Error)
+            toaster.showMood(error.message ?: "错误", type = ToastType.Error)
         }
     }
 

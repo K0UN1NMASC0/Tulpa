@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.setting
 
+import me.rerere.rikkahub.ui.context.showMood
+
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Image02
 import me.rerere.hugeicons.stroke.Clean
@@ -94,9 +96,9 @@ fun SettingFilesPage(
                         scope.launch {
                             val ok = filesManager.delete(target.id, deleteFromDisk = true)
                             if (ok) {
-                                toaster.show(deletedToast)
+                                toaster.showMood(deletedToast)
                             } else {
-                                toaster.show(deleteFailedToast)
+                                toaster.showMood(deleteFailedToast)
                             }
                             pendingDelete = null
                         }
@@ -124,7 +126,7 @@ fun SettingFilesPage(
                         showCleanDialog = false
                         scope.launch {
                             val ok = filesManager.deleteAll(selectedFolder)
-                            toaster.show(if (ok) cleanedToast else cleanFailedToast)
+                            toaster.showMood(if (ok) cleanedToast else cleanFailedToast)
                         }
                     }
                 ) {

@@ -1,9 +1,9 @@
 package me.rerere.rikkahub.ui.pages.chat
 
+import me.rerere.rikkahub.ui.context.showMood
+
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.rotate
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.net.toUri
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.border
@@ -87,7 +87,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import me.rerere.rikkahub.data.datastore.getCurrentAssistant
-import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.data.model.Avatar
 import androidx.compose.foundation.layout.height
 import me.rerere.rikkahub.Screen
@@ -100,7 +99,6 @@ import me.rerere.rikkahub.data.model.Folder
 import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.ui.components.ai.AssistantPicker
 import me.rerere.rikkahub.ui.components.ai.TablerIcons
-import me.rerere.rikkahub.ui.components.ai.useCropLauncher
 import me.rerere.rikkahub.ui.components.ui.BackupReminderCard
 import me.rerere.rikkahub.ui.components.ui.Greeting
 import me.rerere.rikkahub.ui.components.ui.Tooltip
@@ -121,11 +119,8 @@ import me.rerere.rikkahub.ui.hooks.useEditState
 import me.rerere.rikkahub.ui.modifier.onClick
 import me.rerere.rikkahub.utils.navigateToChatPage
 import me.rerere.rikkahub.utils.toDp
-import me.rerere.rikkahub.utils.ImageUtils
-import me.rerere.common.android.appTempFolder
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
-import java.io.File
 import kotlin.uuid.Uuid
 
 @Composable
@@ -140,59 +135,6 @@ fun ChatDrawerContent(
     val toaster = LocalToaster.current
     val isPlayStore = rememberIsPlayStoreVersion()
     val repo = koinInject<ConversationRepository>()
-    val filesManager: FilesManager = koinInject()
-
-    var preCropTempFile by remember { mutableStateOf<File?>(null) }
-    val (_, launchProfileImageCrop) = useCropLauncher(
-        onCroppedImageReady = { croppedUri ->
-            val savedUri = filesManager.createChatFilesByContents(listOf(croppedUri)).firstOrNull()
-            if (savedUri != null) {
-                vm.updateSettings(
-                    settings.copy(
-                        displaySetting = settings.displaySetting.copy(
-                            drawerProfileImage = savedUri.toString()
-                        )
-                    )
-                )
-            } else {
-                toaster.show("背景图片保存失败", type = ToastType.Warning)
-            }
-        },
-        onCleanup = {
-            preCropTempFile?.delete()
-            preCropTempFile = null
-        },
-        aspectRatio = PROFILE_CARD_ASPECT to 1f,
-        freeStyleCropEnabled = false,
-    )
-
-    val profileImagePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        val tempFile = File(
-            context.appTempFolder,
-            "profile_bg_pick_${System.currentTimeMillis()}.jpg"
-        )
-        runCatching {
-            val converted = ImageUtils.isHeifImage(context, uri) &&
-                ImageUtils.convertHeifToJpeg(context, uri, tempFile)
-            if (!converted) {
-                val input = context.contentResolver.openInputStream(uri)
-                    ?: error("无法读取所选图片")
-                input.use { stream ->
-                    tempFile.outputStream().use { output -> stream.copyTo(output) }
-                }
-            }
-            preCropTempFile?.delete()
-            preCropTempFile = tempFile
-            launchProfileImageCrop(tempFile.toUri())
-        }.onFailure {
-            tempFile.delete()
-            launchProfileImageCrop(uri)
-        }
-    }
-
     val activity = context as ComponentActivity
     val drawerVm: ChatDrawerVM = koinViewModel(viewModelStoreOwner = activity)
 
@@ -599,7 +541,7 @@ fun ChatDrawerContent(
                             folderToDelete = null
                             conversations.refresh()
                         } else {
-                            toaster.show(context.getString(R.string.chat_page_delete_folder_generating), type = ToastType.Warning)
+                            toaster.showMood(context.getString(R.string.chat_page_delete_folder_generating), type = ToastType.Warning)
                         }
                     }
                 ) { Text(stringResource(R.string.chat_page_delete)) }

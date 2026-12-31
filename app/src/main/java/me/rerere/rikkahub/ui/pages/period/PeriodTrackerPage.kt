@@ -56,6 +56,7 @@ import me.rerere.rikkahub.data.model.PeriodRecordRules
 import me.rerere.rikkahub.data.model.PeriodRecordsResult
 import me.rerere.rikkahub.ui.components.ai.TablerIcons
 import me.rerere.rikkahub.ui.components.nav.BackButton
+import me.rerere.rikkahub.ui.context.withUiMood
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.utils.plus
 import org.koin.androidx.compose.koinViewModel
@@ -76,7 +77,9 @@ fun PeriodTrackerPage(vm: PeriodTrackerVM = koinViewModel()) {
     var deleting by remember { mutableStateOf<PeriodRecord?>(null) }
 
     LaunchedEffect(vm) {
-        vm.messages.collect { snackbarHostState.showSnackbar(it) }
+        vm.messages.collect {
+            snackbarHostState.showSnackbar(it.withUiMood(it.contains("失败")))
+        }
     }
 
     Scaffold(
@@ -429,7 +432,7 @@ private fun DeleteRecordDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("删除这条记录？") },
-        text = { Text("删除后不能恢复。") },
+        text = { Text("删除后不能恢复。".withUiMood(warning = true)) },
         confirmButton = {
             TextButton(onClick = onConfirm) {
                 Text("删除", color = MaterialTheme.colorScheme.error)

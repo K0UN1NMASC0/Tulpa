@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.components.ai
 
+import me.rerere.rikkahub.ui.context.showMood
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -226,7 +228,7 @@ fun ChatInput(
     }
     LaunchedEffect(asrState.errorMessage) {
         asrState.errorMessage?.takeIf { it.isNotBlank() }?.let { message ->
-            toaster.show(message = message, type = ToastType.Error)
+            toaster.showMood(message = message, type = ToastType.Error)
         }
     }
 
@@ -1092,7 +1094,7 @@ private fun ToolOptionsButton(
                         checked = enableSearch,
                         onCheckedChange = { enabled ->
                             onToggleSearch(enabled)
-                            toaster.show(
+                            toaster.showMood(
                                 message = if (enabled) "已开启联网搜索" else "已关闭联网搜索",
                                 duration = 1.seconds,
                                 type = if (enabled) ToastType.Success else ToastType.Normal,

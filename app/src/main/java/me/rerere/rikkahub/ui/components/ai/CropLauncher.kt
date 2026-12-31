@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.components.ai
 
+import me.rerere.rikkahub.ui.context.showMood
+
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -48,7 +50,7 @@ internal fun useCropLauncher(
                     "CropLauncher",
                     "crop failed: ${error?.message} | ${error?.stackTraceToString()}"
                 )
-                toaster.show(
+                toaster.showMood(
                     "Failed to crop image: ${error?.message ?: "unknown error"}",
                     type = ToastType.Error
                 )
