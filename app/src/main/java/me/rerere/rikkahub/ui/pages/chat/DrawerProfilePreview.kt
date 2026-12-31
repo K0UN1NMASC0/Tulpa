@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -68,6 +69,7 @@ private val DrawerTextStrong = Color(0xFF6E4A54)
 private val DrawerTextWeak = Color(0xFF8A616C)
 private val DrawerAccent = Color(0xFFB36A82)
 private val DrawerBacking = Color(0xD9FFF9F7)
+private val DrawerAvatarShadow = Color(0x24825260)
 
 /**
  * 侧栏顶部资料卡。侧栏直接显示它；工坊页面也直接复用同一件组件，所以预览上看到的换图、
@@ -110,7 +112,7 @@ internal fun DrawerProfilePreview(
         val plateWidth = cardWidth * 0.66f
         val plateHeight = plateWidth / DRAWER_PLATE_ASPECT
         // 头像保持上一版的 80% 左右；整体内容在卡片里垂直居中，而不是贴住顶部。
-        val avatarSize = plateWidth * 0.29f
+        val avatarSize = plateWidth * 0.33f
         val cardShape = shape
         val widthPx = with(LocalDensity.current) { cardWidth.toPx() }
         val heightPx = with(LocalDensity.current) { cardHeight.toPx() }
@@ -187,20 +189,24 @@ internal fun DrawerProfilePreview(
                     horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    UIAvatar(
-                        name = assistantName,
-                        value = assistantAvatar,
-                        onUpdate = onUpdateAssistantAvatar,
-                        showEditIndicator = editable,
-                        modifier = Modifier.size(avatarSize),
-                    )
-                    UIAvatar(
-                        name = userName,
-                        value = userAvatar,
-                        onUpdate = onUpdateUserAvatar,
-                        showEditIndicator = editable,
-                        modifier = Modifier.size(avatarSize),
-                    )
+                    DrawerBorderedAvatar(Modifier.size(avatarSize)) {
+                        UIAvatar(
+                            name = assistantName,
+                            value = assistantAvatar,
+                            onUpdate = onUpdateAssistantAvatar,
+                            showEditIndicator = editable,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                    DrawerBorderedAvatar(Modifier.size(avatarSize)) {
+                        UIAvatar(
+                            name = userName,
+                            value = userAvatar,
+                            onUpdate = onUpdateUserAvatar,
+                            showEditIndicator = editable,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
                 Spacer(Modifier.height(5.dp))
                 Column(
@@ -268,6 +274,31 @@ internal fun DrawerProfilePreview(
                 )
             }
         }
+    }
+}
+
+/** 白瓷盘上的双头像：统一白描边与柔和暖粉投影，里面仍是原有的 UIAvatar。 */
+@Composable
+private fun DrawerBorderedAvatar(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .shadow(
+                elevation = 8.dp,
+                shape = CircleShape,
+                clip = false,
+                ambientColor = DrawerAvatarShadow,
+                spotColor = DrawerAvatarShadow,
+            )
+            .clip(CircleShape)
+            .background(Color.White)
+            .padding(2.5.dp)
+            .clip(CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        content()
     }
 }
 
