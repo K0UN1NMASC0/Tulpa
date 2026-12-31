@@ -135,6 +135,19 @@ object TablerIcons {
         "M6 6l12 12",
     )
 
+    /** 下拉菜单箭头（Tabler: chevron-down） */
+    val ChevronDown: ImageVector = build(
+        "tabler-chevron-down",
+        "M6 9l6 6l6 -6",
+    )
+
+    /** 下雨天气（Tabler: umbrella） */
+    val Umbrella: ImageVector = build(
+        "tabler-umbrella",
+        "M4 12a8 8 0 0 1 16 0z",
+        "M12 12v6a2 2 0 0 0 4 0",
+    )
+
     val Dots: ImageVector = build(
         "tabler-dots",
         "M4 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0",

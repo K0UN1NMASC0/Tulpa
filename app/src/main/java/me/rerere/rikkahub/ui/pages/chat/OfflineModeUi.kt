@@ -10,6 +10,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -26,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -65,6 +68,7 @@ import me.rerere.rikkahub.ui.theme.LocalDarkMode
 import me.rerere.rikkahub.ui.theme.darkExtendColors
 import me.rerere.rikkahub.ui.theme.findPresetTheme
 import me.rerere.rikkahub.ui.theme.findThemeById
+import me.rerere.rikkahub.ui.theme.OfflineRosePalette
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.random.Random
@@ -72,35 +76,13 @@ import kotlin.random.Random
 /** 线下见面页是否正在展示：聊天组件据此切换成暗色的沉浸式气泡。 */
 val LocalOfflineChat = staticCompositionLocalOf { false }
 
-/** 把线下见面页的组件树切到当前主题的暗色版本（不污染线上界面）。 */
+/** 把线下见面页的组件树切到专属的暗夜玫瑰雾粉主题（不污染线上界面）。 */
 @Composable
+@Suppress("UNUSED_PARAMETER")
 fun OfflineMeetTheme(
     setting: Settings,
     content: @Composable () -> Unit,
 ) {
-    val context = LocalContext.current
-    val amoledDarkMode by rememberAmoledDarkMode()
-    val colorScheme = remember(
-        setting.themeId,
-        setting.customThemes,
-        setting.dynamicColor,
-        amoledDarkMode,
-    ) {
-        val darkScheme = when {
-            setting.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
-                dynamicDarkColorScheme(context)
-            else -> {
-                val theme = findThemeById(setting.themeId, setting.customThemes)
-                    ?: findPresetTheme(setting.themeId)
-                theme.getColorScheme(dark = true)
-            }
-        }
-        if (amoledDarkMode) {
-            darkScheme.copy(background = Color(0xFF000000), surface = Color(0xFF000000))
-        } else {
-            darkScheme
-        }
-    }
     val extendColors = remember { darkExtendColors() }
     CompositionLocalProvider(
         LocalDarkMode provides true,
@@ -108,7 +90,7 @@ fun OfflineMeetTheme(
         LocalOfflineChat provides true,
     ) {
         MaterialTheme(
-            colorScheme = colorScheme,
+            colorScheme = OfflineRosePalette.ColorScheme,
             content = content,
         )
     }
@@ -124,7 +106,6 @@ fun OfflineModeBackground(
     modifier: Modifier = Modifier,
 ) {
     val weather = OfflineWeather.fromRaw(assistant?.offlineWeather)
-    val colors = MaterialTheme.colorScheme
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -133,16 +114,7 @@ fun OfflineModeBackground(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            colors.background,
-                            colors.surfaceContainerLow,
-                            colors.surfaceContainer,
-                            colors.surface,
-                        )
-                    )
-                )
+                .background(OfflineRosePalette.BackgroundBrush)
         )
 
         val ambient = assistant?.offlineBackground
@@ -169,13 +141,13 @@ fun OfflineModeBackground(
 
 @Composable
 private fun OfflineAmbientGlow(dim: Float = 1f) {
-    val primary = MaterialTheme.colorScheme.primary
-    val tertiary = MaterialTheme.colorScheme.tertiary
+    val primary = OfflineRosePalette.GlowWarm
+    val tertiary = OfflineRosePalette.GlowSoft
     Canvas(modifier = Modifier.fillMaxSize()) {
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    primary.copy(alpha = 0.26f * dim),
+                    primary.copy(alpha = 0.28f * dim),
                     primary.copy(alpha = 0f),
                 ),
                 center = Offset(size.width * 0.82f, size.height * 0.12f),
@@ -187,7 +159,7 @@ private fun OfflineAmbientGlow(dim: Float = 1f) {
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    tertiary.copy(alpha = 0.18f * dim),
+                    tertiary.copy(alpha = 0.22f * dim),
                     tertiary.copy(alpha = 0f),
                 ),
                 center = Offset(size.width * 0.08f, size.height * 0.72f),
@@ -211,7 +183,7 @@ private fun OfflineStars() {
         dots.forEach { (x, y, a) ->
             if (y < 0.58f) {
                 drawCircle(
-                    color = Color.White.copy(alpha = 0.12f + a * 0.30f),
+                    color = OfflineRosePalette.Star.copy(alpha = 0.10f + a * 0.26f),
                     radius = (0.6f + a * 1.1f).dp.toPx(),
                     center = Offset(x * size.width, y * size.height),
                 )
@@ -277,7 +249,7 @@ private fun OfflineWeatherLayer(weather: OfflineWeather, modifier: Modifier = Mo
                 val rawX = particle.x + wave * particle.sway
                 val x = ((rawX % 1f) + 1f) % 1f * size.width
                 drawCircle(
-                    color = Color.White.copy(alpha = particle.alpha),
+                    color = OfflineRosePalette.Snow.copy(alpha = particle.alpha * 0.9f),
                     radius = particle.size.dp.toPx(),
                     center = Offset(x, y),
                 )
@@ -285,7 +257,7 @@ private fun OfflineWeatherLayer(weather: OfflineWeather, modifier: Modifier = Mo
                 val slope = 3.2f.dp.toPx()
                 val x = particle.x * size.width - y * 0.045f
                 drawLine(
-                    color = Color(0xFFB7CEFF).copy(alpha = particle.alpha),
+                    color = OfflineRosePalette.Rain.copy(alpha = particle.alpha),
                     start = Offset(x, y),
                     end = Offset(x - slope, y + particle.size.dp.toPx()),
                     strokeWidth = 1.25f.dp.toPx(),
@@ -305,35 +277,46 @@ fun OfflineModeHeader(
 ) {
     val weather = OfflineWeather.fromRaw(assistant.offlineWeather)
     var weatherMenuExpanded by remember { mutableStateOf(false) }
-    val colors = MaterialTheme.colorScheme
+    val capsuleShape = RoundedCornerShape(50)
+    val capsuleHeight = 33.dp
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    listOf(OfflineRosePalette.TopScrimTop, OfflineRosePalette.TopScrimEnd)
+                )
+            )
             .statusBarsPadding()
-            .padding(start = 20.dp, end = 16.dp, top = 6.dp, bottom = 6.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Surface(
-                color = colors.primary.copy(alpha = 0.20f),
-                contentColor = colors.onPrimaryContainer,
-                shape = RoundedCornerShape(50),
+                color = OfflineRosePalette.GlassFill,
+                contentColor = OfflineRosePalette.GlassText,
+                shape = capsuleShape,
+                border = BorderStroke(1.dp, OfflineRosePalette.GlassBorder),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                    modifier = Modifier.height(capsuleHeight).padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
                         imageVector = TablerIcons.Heart,
                         contentDescription = null,
-                        tint = colors.primary,
-                        modifier = Modifier.size(15.dp),
+                        tint = OfflineRosePalette.GlassIcon,
+                        modifier = Modifier.size(14.dp),
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = "卧室",
-                        fontSize = 12.sp,
-                        letterSpacing = 0.5.sp,
+                        fontSize = 11.5.sp,
+                        letterSpacing = 1.2.sp,
                         fontWeight = FontWeight.Medium,
+                        maxLines = 1,
                     )
                 }
             }
@@ -341,24 +324,37 @@ fun OfflineModeHeader(
             Box {
                 Surface(
                     onClick = { weatherMenuExpanded = true },
-                    color = colors.surface.copy(alpha = 0.55f),
-                    contentColor = colors.onSurface,
-                    shape = RoundedCornerShape(50),
+                    color = OfflineRosePalette.GlassFill,
+                    contentColor = OfflineRosePalette.GlassText,
+                    shape = capsuleShape,
+                    border = BorderStroke(1.dp, OfflineRosePalette.GlassBorder),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                        modifier = Modifier.height(capsuleHeight).padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         OfflineWeatherGlyph(weather)
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = weather.label,
+                            fontSize = 11.5.sp,
+                            letterSpacing = 0.6.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                        )
                         Spacer(Modifier.width(4.dp))
-                        Text(weather.label, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                        Text("  ▾", fontSize = 11.sp, color = colors.onSurfaceVariant)
+                        Icon(
+                            imageVector = TablerIcons.ChevronDown,
+                            contentDescription = null,
+                            tint = OfflineRosePalette.GlassIconMuted,
+                            modifier = Modifier.size(14.dp),
+                        )
                     }
                 }
                 DropdownMenu(
                     expanded = weatherMenuExpanded,
                     onDismissRequest = { weatherMenuExpanded = false },
-                    containerColor = colors.surfaceContainerHigh,
+                    containerColor = OfflineRosePalette.ColorScheme.surfaceContainerHigh,
                 ) {
                     OfflineWeather.entries.forEach { option ->
                         DropdownMenuItem(
@@ -380,16 +376,23 @@ fun OfflineModeHeader(
             Spacer(Modifier.width(8.dp))
             Surface(
                 onClick = onExit,
-                color = colors.primary.copy(alpha = 0.20f),
-                contentColor = colors.onPrimaryContainer,
-                shape = RoundedCornerShape(50),
+                color = OfflineRosePalette.ExitFill,
+                contentColor = OfflineRosePalette.GlassText,
+                shape = capsuleShape,
+                border = BorderStroke(1.dp, OfflineRosePalette.GlassBorder.copy(alpha = 0.70f)),
             ) {
-                Text(
-                    text = "回到线上",
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
+                Box(
+                    modifier = Modifier.height(capsuleHeight).padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "回到线上",
+                        fontSize = 11.5.sp,
+                        letterSpacing = 0.8.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }
@@ -401,9 +404,15 @@ private fun OfflineWeatherGlyph(weather: OfflineWeather) {
         OfflineWeather.Snow -> Icon(
             imageVector = TablerIcons.Snowflake,
             contentDescription = null,
-            modifier = Modifier.size(15.dp),
+            tint = LocalContentColor.current.copy(alpha = 0.92f),
+            modifier = Modifier.size(14.dp),
         )
-        OfflineWeather.Rain -> Text("☂", fontSize = 13.sp)
+        OfflineWeather.Rain -> Icon(
+            imageVector = TablerIcons.Umbrella,
+            contentDescription = null,
+            tint = LocalContentColor.current.copy(alpha = 0.92f),
+            modifier = Modifier.size(14.dp),
+        )
     }
 }
 

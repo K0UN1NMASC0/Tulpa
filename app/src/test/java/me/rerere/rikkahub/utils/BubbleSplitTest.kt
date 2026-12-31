@@ -294,4 +294,27 @@ class BubbleSplitTest {
         assertEquals(4, DisplaySetting(replyBubbleSpacing = 4).normalizedReplyBubbleSpacing())
         assertEquals(24, DisplaySetting(replyBubbleSpacing = 99).normalizedReplyBubbleSpacing())
     }
+
+    @Test
+    fun `untranslated chinese narration is marked as narration`() {
+        val result = BubbleSplit.splitWithTranslation("おはよう\n「早上好」\n\n他朝我笑了笑。", null)
+
+        assertEquals(2, result.size)
+        assertFalse(BubbleSplit.isNarrationSegment(result[0]))
+        assertTrue(BubbleSplit.isNarrationSegment(result[1]))
+    }
+
+    @Test
+    fun `quoted chinese dialogue and translated dialogue are not narration`() {
+        val quoted = BubbleSplit.Segment(original = "「今天也一起回家吧。」")
+        val translated = BubbleSplit.Segment(original = "一緒に帰ろう", translation = "「一起回家吧」")
+        val chineseWithTranslation = BubbleSplit.Segment(original = "他朝我笑了笑。", translation = "他朝我笑了笑。")
+        val japanese = BubbleSplit.Segment(original = "一緒に帰ろう")
+
+        assertFalse(BubbleSplit.isNarrationSegment(quoted))
+        assertFalse(BubbleSplit.isNarrationSegment(translated))
+        assertFalse(BubbleSplit.isNarrationSegment(chineseWithTranslation))
+        assertFalse(BubbleSplit.isNarrationSegment(japanese))
+        assertFalse(BubbleSplit.isNarrationSegment(BubbleSplit.Segment(original = "……")))
+    }
 }

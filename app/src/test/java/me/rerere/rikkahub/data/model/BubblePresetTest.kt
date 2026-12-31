@@ -26,7 +26,7 @@ class BubblePresetTest {
     }
 
     @Test
-    fun savedPresetRoundTripsBubbleStylesButNotWings() {
+    fun savedPresetRoundTripsBubbleStyles() {
         val edited = BubbleColorConfig(
             presetId = BubbleColorConfig.CUSTOM_PRESET_ID,
             userBubbleColor = 0xFFFCE5EBL,
@@ -50,6 +50,66 @@ class BubblePresetTest {
         assertEquals(27, restored.cornerRadius)
         assertTrue(restored.enabled)
         assertFalse(restored.showBubbleWings)
+    }
+
+    @Test
+    fun legacyBorderColorFallsBackForBothSidesButIndependentBordersRoundTrip() {
+        val legacy = BubbleColorConfig(borderColor = 0xFFF4CFDB)
+        assertEquals(0xFFF4CFDB, legacy.effectiveUserBorderColor)
+        assertEquals(0xFFF4CFDB, legacy.effectiveAiBorderColor)
+
+        val edited = legacy
+            .withBorderColor(BubbleSide.USER, 0xFF123456)
+            .withBorderColor(BubbleSide.AI, 0L)
+        assertEquals(0xFF123456, edited.effectiveUserBorderColor)
+        assertEquals(0L, edited.effectiveAiBorderColor)
+
+        val restored = edited.toBubblePreset("custom_borders", "独立边框").toBubbleColorConfig()
+        assertEquals(0xFF123456, restored.effectiveUserBorderColor)
+        assertEquals(0L, restored.effectiveAiBorderColor)
+    }
+
+    @Test
+    fun stickerStyleRoundTripsAndCanBeDifferentOnEachSide() {
+        val userSticker = BubbleStickerConfig(
+            imagePath = "/private/user.png",
+            xFraction = 0.2f,
+            yFraction = 0.3f,
+            sizeScale = 1.6f,
+        )
+        val aiSticker = BubbleStickerConfig.HIDDEN
+        val configured = BubbleColorConfig.DEFAULT
+            .withSticker(BubbleSide.USER, userSticker)
+            .withSticker(BubbleSide.AI, aiSticker)
+
+        val restored = configured.toBubblePreset("custom_sticker", "自定义贴纸").toBubbleColorConfig()
+        assertEquals(userSticker, restored.effectiveUserSticker)
+        assertFalse(restored.effectiveAiSticker.enabled)
+        assertEquals("/private/user.png", restored.effectiveUserSticker.imagePath)
+
+        val encoded = JsonInstant.encodeToString(restored)
+        assertEquals(restored, JsonInstant.decodeFromString<BubbleColorConfig>(encoded))
+    }
+
+    @Test
+    fun materializingDefaultWingsSurvivesChangingPresetId() {
+        val materialized = BubbleColorConfig.DEFAULT.materializedForEditing()
+        val movedToCustom = materialized.copy(presetId = BubbleColorConfig.CUSTOM_PRESET_ID)
+        assertTrue(movedToCustom.effectiveUserSticker.enabled)
+        assertTrue(movedToCustom.effectiveAiSticker.enabled)
+        assertTrue(movedToCustom.effectiveUserSticker.imagePath == null)
+    }
+
+    @Test
+    fun stickerNormalizationClampsPositionAndScale() {
+        val normalized = BubbleStickerConfig(
+            xFraction = -3f,
+            yFraction = 4f,
+            sizeScale = 99f,
+        ).normalized()
+        assertEquals(BubbleStickerConfig.MIN_FRACTION, normalized.xFraction)
+        assertEquals(BubbleStickerConfig.MAX_FRACTION, normalized.yFraction)
+        assertEquals(BubbleStickerConfig.MAX_SCALE, normalized.sizeScale)
     }
 
     @Test

@@ -616,7 +616,8 @@ data class DisplaySetting(
     val inputPetType: String = "kk",
     val useAppIconStyleLoadingIndicator: Boolean = true,
     val showUserAvatar: Boolean = true,
-    val showAssistantBubble: Boolean = false,
+    /** 保留作旧设置兼容；界面已固定显示 TA 的气泡，不再提供关闭开关。 */
+    val showAssistantBubble: Boolean = true,
     val bubbleOpacity: Float = 1.0f,
     val showModelIcon: Boolean = true,
     val showModelName: Boolean = true,

@@ -1,5 +1,8 @@
 package me.rerere.rikkahub.ui.pages.setting
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -10,9 +13,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -36,15 +41,19 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -55,26 +64,40 @@ import androidx.compose.ui.unit.sp
 import com.dokar.sonner.ToastType
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.datastore.DisplaySetting
+import me.rerere.rikkahub.data.datastore.Settings
+import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import me.rerere.rikkahub.data.model.BubbleColorConfig
 import me.rerere.rikkahub.data.model.BubblePreset
+import me.rerere.rikkahub.data.model.BubbleSide
+import me.rerere.rikkahub.data.model.BubbleStickerConfig
 import me.rerere.rikkahub.data.model.bubbleColorToHex
+import me.rerere.rikkahub.data.model.effectiveAiBorderColor
+import me.rerere.rikkahub.data.model.effectiveAiSticker
+import me.rerere.rikkahub.data.model.effectiveUserBorderColor
+import me.rerere.rikkahub.data.model.effectiveUserSticker
+import me.rerere.rikkahub.data.model.materializedForEditing
 import me.rerere.rikkahub.data.model.parseBubbleColorHex
-import me.rerere.rikkahub.data.model.showBubbleWings
+import me.rerere.rikkahub.data.model.stickerFor
 import me.rerere.rikkahub.data.model.toBubblePreset
+import me.rerere.rikkahub.data.model.withBorderColor
+import me.rerere.rikkahub.data.model.withSticker
 import me.rerere.rikkahub.ui.components.ai.TablerIcons
+import me.rerere.rikkahub.ui.components.message.EditableBubbleStickerFrame
 import me.rerere.rikkahub.ui.context.LocalToaster
+import me.rerere.rikkahub.ui.pages.chat.AssistantBackground
+import me.rerere.rikkahub.utils.BubbleStickerStorage
+import me.rerere.rikkahub.utils.StickerImportResult
 import java.util.UUID
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
-private enum class BubbleColorTarget(val title: String, val hint: String) {
+private enum class BubbleColorTarget(val title: String, val hint: String, val canBeNone: Boolean = false) {
     USER_BUBBLE("我的气泡底色", "点色块或输入色号，预览会立刻更新。"),
     USER_TEXT("我的文字颜色", "点色块或输入色号，预览会立刻更新。"),
     AI_BUBBLE("TA 的气泡底色", "点色块或输入色号，预览会立刻更新。"),
     AI_TEXT("TA 的原文颜色", "译文会自动用这个颜色再浅一点。"),
-    BORDER("气泡边框", "边框固定 1dp；可以选颜色，也可以设为无边框。"),
-    ;
-
-    val canBeNone: Boolean get() = this == BORDER
+    USER_BORDER("我的气泡边框", "边框固定 1dp；可以选颜色，也可以设为无边框。", true),
+    AI_BORDER("TA 的气泡边框", "边框固定 1dp；可以选颜色，也可以设为无边框。", true),
 }
 
 private fun BubbleColorConfig.colorValue(target: BubbleColorTarget): Long = when (target) {
@@ -82,7 +105,8 @@ private fun BubbleColorConfig.colorValue(target: BubbleColorTarget): Long = when
     BubbleColorTarget.USER_TEXT -> userTextColor
     BubbleColorTarget.AI_BUBBLE -> aiBubbleColor
     BubbleColorTarget.AI_TEXT -> aiTextColor
-    BubbleColorTarget.BORDER -> borderColor
+    BubbleColorTarget.USER_BORDER -> effectiveUserBorderColor
+    BubbleColorTarget.AI_BORDER -> effectiveAiBorderColor
 }
 
 private fun BubbleColorConfig.withColorValue(target: BubbleColorTarget, value: Long): BubbleColorConfig = when (target) {
@@ -90,7 +114,8 @@ private fun BubbleColorConfig.withColorValue(target: BubbleColorTarget, value: L
     BubbleColorTarget.USER_TEXT -> copy(userTextColor = value)
     BubbleColorTarget.AI_BUBBLE -> copy(aiBubbleColor = value)
     BubbleColorTarget.AI_TEXT -> copy(aiTextColor = value)
-    BubbleColorTarget.BORDER -> copy(borderColor = value)
+    BubbleColorTarget.USER_BORDER -> withBorderColor(BubbleSide.USER, value)
+    BubbleColorTarget.AI_BORDER -> withBorderColor(BubbleSide.AI, value)
 }
 
 private val bubbleSwatches = listOf(
@@ -100,6 +125,8 @@ private val bubbleSwatches = listOf(
     0xFFB7C7E1L, 0xFF9BAEC8L, 0xFF4A5568L, 0xFF2D2D2DL, 0xFF1A1A1AL, 0xFF000000L,
 )
 
+private val STICKER_MIME_TYPES = arrayOf("image/png", "image/jpeg", "image/webp", "image/gif")
+
 /**
  * 「美化 → 气泡配色」预设条下面的原生编辑器。
  * 所有样式改动都会直接写进 displaySetting，所以上方的预设条、下面的预览和聊天界面使用同一份数据。
@@ -107,6 +134,7 @@ private val bubbleSwatches = listOf(
 @Composable
 internal fun BubbleDesignerSection(
     displaySetting: DisplaySetting,
+    settings: Settings,
     onDisplaySettingChange: (DisplaySetting) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -115,17 +143,56 @@ internal fun BubbleDesignerSection(
     val customIds = customPresets.mapTo(mutableSetOf()) { it.id }
     var editingTarget by remember { mutableStateOf<BubbleColorTarget?>(null) }
     var showSaveDialog by remember { mutableStateOf(false) }
+    var selectedSide by remember { mutableStateOf<BubbleSide?>(null) }
+    var previewOnWallpaper by remember { mutableStateOf(false) }
+    var pendingImportSide by remember { mutableStateOf<BubbleSide?>(null) }
     val toaster = LocalToaster.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val hasChatWallpaper = remember(settings) {
+        settings.getCurrentAssistant().let { it.useGradientBackground || it.background != null }
+    }
+
+    LaunchedEffect(config.presetId) {
+        selectedSide = null
+    }
 
     fun updateConfig(newConfig: BubbleColorConfig) {
         onDisplaySettingChange(displaySetting.copy(bubbleColorConfig = newConfig))
     }
 
     fun updateBubbleStyle(transform: (BubbleColorConfig) -> BubbleColorConfig) {
-        val changed = transform(config)
-        if (changed == config) return
+        val materialized = config.materializedForEditing()
+        val changed = transform(materialized)
+        if (changed == materialized) return
         val presetId = if (config.presetId in customIds) config.presetId else BubbleColorConfig.CUSTOM_PRESET_ID
         updateConfig(changed.copy(presetId = presetId, enabled = true))
+    }
+
+    fun updateSticker(side: BubbleSide, sticker: BubbleStickerConfig) {
+        updateBubbleStyle { it.withSticker(side, sticker) }
+    }
+
+    val stickerPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val side = pendingImportSide
+        pendingImportSide = null
+        if (uri != null && side != null) {
+            scope.launch {
+                when (val result = BubbleStickerStorage.importImage(context, uri)) {
+                    is StickerImportResult.Success -> {
+                        updateSticker(
+                            side,
+                            config.stickerFor(side).copy(imagePath = result.imagePath, enabled = true),
+                        )
+                        selectedSide = side
+                        toaster.show("贴纸已更新", type = ToastType.Success)
+                    }
+                    is StickerImportResult.Failure -> {
+                        toaster.show(result.message, type = ToastType.Error)
+                    }
+                }
+            }
+        }
     }
 
     val activePreset = customPresets.firstOrNull { it.id == config.presetId }
@@ -148,7 +215,7 @@ internal fun BubbleDesignerSection(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = "直接调颜色、边框和圆角；每次改动都会自动保存。",
+                        text = "调底色、边框、圆角和贴纸；改动自动保存。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -177,7 +244,21 @@ internal fun BubbleDesignerSection(
                 }
             }
 
-            BubbleLivePreview(displaySetting = displaySetting)
+            BubbleLivePreview(
+                displaySetting = displaySetting,
+                settings = settings,
+                selectedSide = selectedSide,
+                onSelectSide = { selectedSide = it },
+                onStickerChange = { side, sticker -> updateSticker(side, sticker) },
+                useChatWallpaper = previewOnWallpaper && hasChatWallpaper,
+                hasChatWallpaper = hasChatWallpaper,
+                onToggleBackground = { if (hasChatWallpaper) previewOnWallpaper = !previewOnWallpaper },
+            )
+            Text(
+                text = "点预览里的贴纸可拖动；拖右下角手柄缩放。",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
 
             if (!config.enabled) {
                 Surface(
@@ -193,33 +274,39 @@ internal fun BubbleDesignerSection(
                 }
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("显示 TA 的气泡", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        text = "对应「显示助手气泡」；关闭后 TA 的回复只显示文字，不画底色。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = displaySetting.showAssistantBubble,
-                    onCheckedChange = {
-                        onDisplaySettingChange(displaySetting.copy(showAssistantBubble = it))
-                    },
-                )
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-
             Text(
                 text = "我的气泡",
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary,
             )
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                BubbleColorRow("气泡底色", config.userBubbleColor) { editingTarget = BubbleColorTarget.USER_BUBBLE }
-                BubbleColorRow("文字颜色", config.userTextColor) { editingTarget = BubbleColorTarget.USER_TEXT }
+                BubbleColorRow("底色", config.userBubbleColor) { editingTarget = BubbleColorTarget.USER_BUBBLE }
+                BubbleColorRow("文字", config.userTextColor) { editingTarget = BubbleColorTarget.USER_TEXT }
+                BubbleColorRow(
+                    label = "边框",
+                    value = config.effectiveUserBorderColor,
+                    noneLabel = "无边框",
+                    onClick = { editingTarget = BubbleColorTarget.USER_BORDER },
+                )
+                BubbleStickerEditor(
+                    sticker = config.effectiveUserSticker,
+                    onEnabledChange = { enabled ->
+                        updateSticker(BubbleSide.USER, config.effectiveUserSticker.copy(enabled = enabled))
+                        if (!enabled && selectedSide == BubbleSide.USER) selectedSide = null
+                    },
+                    onPickImage = {
+                        pendingImportSide = BubbleSide.USER
+                        stickerPicker.launch(STICKER_MIME_TYPES)
+                    },
+                    onReset = {
+                        updateSticker(BubbleSide.USER, BubbleStickerConfig.DEFAULT)
+                        selectedSide = BubbleSide.USER
+                    },
+                    onRemove = {
+                        updateSticker(BubbleSide.USER, config.effectiveUserSticker.copy(enabled = false))
+                        selectedSide = null
+                    },
+                )
             }
 
             Text(
@@ -228,13 +315,32 @@ internal fun BubbleDesignerSection(
                 color = MaterialTheme.colorScheme.primary,
             )
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                BubbleColorRow("气泡底色", config.aiBubbleColor) { editingTarget = BubbleColorTarget.AI_BUBBLE }
-                BubbleColorRow("原文颜色", config.aiTextColor) { editingTarget = BubbleColorTarget.AI_TEXT }
+                BubbleColorRow("底色", config.aiBubbleColor) { editingTarget = BubbleColorTarget.AI_BUBBLE }
+                BubbleColorRow("文字", config.aiTextColor) { editingTarget = BubbleColorTarget.AI_TEXT }
                 BubbleColorRow(
                     label = "边框",
-                    value = config.borderColor,
+                    value = config.effectiveAiBorderColor,
                     noneLabel = "无边框",
-                    onClick = { editingTarget = BubbleColorTarget.BORDER },
+                    onClick = { editingTarget = BubbleColorTarget.AI_BORDER },
+                )
+                BubbleStickerEditor(
+                    sticker = config.effectiveAiSticker,
+                    onEnabledChange = { enabled ->
+                        updateSticker(BubbleSide.AI, config.effectiveAiSticker.copy(enabled = enabled))
+                        if (!enabled && selectedSide == BubbleSide.AI) selectedSide = null
+                    },
+                    onPickImage = {
+                        pendingImportSide = BubbleSide.AI
+                        stickerPicker.launch(STICKER_MIME_TYPES)
+                    },
+                    onReset = {
+                        updateSticker(BubbleSide.AI, BubbleStickerConfig.DEFAULT)
+                        selectedSide = BubbleSide.AI
+                    },
+                    onRemove = {
+                        updateSticker(BubbleSide.AI, config.effectiveAiSticker.copy(enabled = false))
+                        selectedSide = null
+                    },
                 )
             }
 
@@ -281,19 +387,14 @@ internal fun BubbleDesignerSection(
                 OutlinedButton(
                     onClick = {
                         updateConfig(BubbleColorConfig.DEFAULT.copy(enabled = true))
-                        toaster.show("已恢复 Tulpa Pink", type = ToastType.Success)
+                        selectedSide = null
+                        toaster.show("已恢复默认", type = ToastType.Success)
                     },
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text("恢复 Tulpa Pink")
+                    Text("恢复默认")
                 }
             }
-
-            Text(
-                text = "预设只记住颜色、边框和圆角；不透明度是显示设置，会单独保留。",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 
@@ -318,12 +419,17 @@ internal fun BubbleDesignerSection(
                 val trimmed = name.trim()
                 val sameName = customPresets.firstOrNull { it.name.equals(trimmed, ignoreCase = true) }
                 val id = activePreset?.id ?: sameName?.id ?: "custom_bubble_${UUID.randomUUID()}"
-                val saved = config.toBubblePreset(id, trimmed)
+                val materialized = config.materializedForEditing()
+                val saved = materialized.toBubblePreset(id, trimmed)
                 val nextPresets = customPresets.filterNot { it.id == id } + saved
                 onDisplaySettingChange(
                     displaySetting.copy(
                         customBubblePresets = nextPresets,
-                        bubbleColorConfig = config.copy(presetId = id, enabled = true, cornerRadius = config.cornerRadius.coerceIn(0, 28)),
+                        bubbleColorConfig = materialized.copy(
+                            presetId = id,
+                            enabled = true,
+                            cornerRadius = config.cornerRadius.coerceIn(0, 28),
+                        ),
                     )
                 )
                 showSaveDialog = false
@@ -334,11 +440,21 @@ internal fun BubbleDesignerSection(
 }
 
 /**
- * 预览按 ChatMessage 的气泡绘制规则画两个示例气泡：同一份颜色、透明度、圆角、边框和翅膀开关。
- * 背景跟当前主题走，不硬编码浅粉色。
+ * 预览按 ChatMessage 的气泡绘制规则画两个示例气泡，共用同一份颜色、透明度、圆角、
+ * 独立边框和可交互小贴纸。默认纯白，也可以一键看当前聊天壁纸上的效果。
  */
 @Composable
-private fun BubbleLivePreview(displaySetting: DisplaySetting, modifier: Modifier = Modifier) {
+private fun BubbleLivePreview(
+    displaySetting: DisplaySetting,
+    settings: Settings,
+    selectedSide: BubbleSide?,
+    onSelectSide: (BubbleSide?) -> Unit,
+    onStickerChange: (BubbleSide, BubbleStickerConfig) -> Unit,
+    useChatWallpaper: Boolean,
+    hasChatWallpaper: Boolean,
+    onToggleBackground: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val config = displaySetting.bubbleColorConfig
     val colors = MaterialTheme.colorScheme
     val opacity = displaySetting.bubbleOpacity.coerceIn(0f, 1f)
@@ -356,15 +472,23 @@ private fun BubbleLivePreview(displaySetting: DisplaySetting, modifier: Modifier
     val userTextColor = if (config.enabled) Color(config.userTextColor.toInt()) else colors.onSurface
     val aiTextColor = if (config.enabled) Color(config.aiTextColor.toInt()) else colors.onSurface
     val translationColor = aiTextColor.copy(alpha = 0.78f)
-    val border = if (config.enabled && config.borderColor != 0L) {
-        BorderStroke(1.dp, Color(config.borderColor.toInt()))
+    val userBorderColor = config.effectiveUserBorderColor
+    val aiBorderColor = config.effectiveAiBorderColor
+    val userBorder = if (config.enabled && userBorderColor != 0L) {
+        BorderStroke(1.dp, Color(userBorderColor.toInt()))
+    } else {
+        null
+    }
+    val aiBorder = if (config.enabled && aiBorderColor != 0L) {
+        BorderStroke(1.dp, Color(aiBorderColor.toInt()))
     } else {
         null
     }
     val shape = RoundedCornerShape(
         (if (config.enabled) config.cornerRadius.coerceIn(0, 28) else 16).dp
     )
-    val showWing = config.showBubbleWings
+    val userSticker = if (config.enabled) config.effectiveUserSticker else BubbleStickerConfig.HIDDEN
+    val aiSticker = if (config.enabled) config.effectiveAiSticker else BubbleStickerConfig.HIDDEN
     val bodyStyle = TextStyle(
         fontSize = (15f * scale).sp,
         lineHeight = (23f * scale).sp,
@@ -378,102 +502,119 @@ private fun BubbleLivePreview(displaySetting: DisplaySetting, modifier: Modifier
     val aiSample = "おかえりなさい。今日はどんな一日だった？"
     val translationSample = "欢迎回来。今天过得怎么样？"
     val userSample = "我回来了。今天的风很舒服。"
+    val previewShape = RoundedCornerShape(22.dp)
+    val showWallpaper = useChatWallpaper && hasChatWallpaper
+    val previewChipText = Color(0xFF7D5967)
+    val previewChipBackground = Color(0xF2FFF8FA)
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(
-                Brush.verticalGradient(
-                    listOf(colors.surfaceContainerLowest, colors.primaryContainer.copy(alpha = 0.22f))
-                )
-            )
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                text = "预 览",
-                modifier = Modifier.align(Alignment.CenterHorizontally),
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.onSurfaceVariant,
-                letterSpacing = 2.sp,
-            )
+    Box(modifier = modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .clip(previewShape)
+                .background(Color.White),
+        ) {
+            if (showWallpaper) {
+                AssistantBackground(setting = settings, modifier = Modifier.fillMaxSize())
+            }
+        }
 
+        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                Surface(shape = RoundedCornerShape(50), color = previewChipBackground) {
+                    Text(
+                        text = "预览",
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = previewChipText,
+                        letterSpacing = 2.sp,
+                    )
+                }
+                Spacer(Modifier.weight(1f))
                 Surface(
-                    modifier = Modifier.size(28.dp),
-                    shape = CircleShape,
-                    color = colors.secondaryContainer,
+                    onClick = onToggleBackground,
+                    shape = RoundedCornerShape(50),
+                    color = previewChipBackground,
+                    border = BorderStroke(1.dp, Color(0x33C7899F)),
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = "TA",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.onSecondaryContainer,
-                        )
-                    }
-                }
-
-                val aiContent: @Composable () -> Unit = {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        Text(text = aiSample, style = bodyStyle)
-                        HorizontalDivider(
-                            color = translationColor.copy(alpha = 0.28f),
-                            thickness = 1.dp,
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(if (showWallpaper) colors.primary else Color.White)
+                                .border(1.dp, Color(0x66C7899F), CircleShape),
                         )
-                        Text(text = translationSample, style = translationStyle)
-                    }
-                }
-
-                Box(modifier = Modifier.weight(1f, fill = false)) {
-                    if (displaySetting.showAssistantBubble) {
-                        WingedPreviewBubble(
-                            wingRes = R.drawable.bubble_wing_white,
-                            alignment = Alignment.TopStart,
-                            xOffset = (-8).dp,
-                            showWing = showWing,
-                        ) {
-                            Surface(
-                                shape = shape,
-                                color = aiBubbleColor,
-                                border = border,
-                            ) {
-                                aiContent()
-                            }
-                        }
-                    } else {
-                        aiContent()
+                        Text(
+                            text = if (showWallpaper) "聊天壁纸" else "纯白",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = previewChipText,
+                        )
                     }
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
+            Spacer(Modifier.height(2.dp))
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pointerInput(Unit) {
+                        detectTapGestures { onSelectSide(null) }
+                    },
             ) {
-                WingedPreviewBubble(
-                    wingRes = R.drawable.bubble_wing_pink,
-                    alignment = Alignment.TopEnd,
-                    xOffset = 8.dp,
-                    showWing = showWing,
-                ) {
-                    Surface(
-                        shape = shape,
-                        color = userBubbleColor,
-                        border = border,
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    EditableBubbleStickerFrame(
+                        side = BubbleSide.AI,
+                        sticker = aiSticker,
+                        selected = selectedSide == BubbleSide.AI,
+                        onSelect = { onSelectSide(it) },
+                        onChange = onStickerChange,
                     ) {
-                        Text(
-                            text = userSample,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            style = bodyStyle.copy(color = userTextColor),
-                        )
+                        Surface(
+                            shape = shape,
+                            color = aiBubbleColor,
+                            border = aiBorder,
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(text = aiSample, style = bodyStyle)
+                                HorizontalDivider(
+                                    color = translationColor.copy(alpha = 0.28f),
+                                    thickness = 1.dp,
+                                )
+                                Text(text = translationSample, style = translationStyle)
+                            }
+                        }
+                    }
+
+                    EditableBubbleStickerFrame(
+                        side = BubbleSide.USER,
+                        sticker = userSticker,
+                        selected = selectedSide == BubbleSide.USER,
+                        onSelect = { onSelectSide(it) },
+                        onChange = onStickerChange,
+                    ) {
+                        Surface(
+                            shape = shape,
+                            color = userBubbleColor,
+                            border = userBorder,
+                        ) {
+                            Text(
+                                text = userSample,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                style = bodyStyle.copy(color = userTextColor),
+                            )
+                        }
                     }
                 }
             }
@@ -482,25 +623,59 @@ private fun BubbleLivePreview(displaySetting: DisplaySetting, modifier: Modifier
 }
 
 @Composable
-private fun WingedPreviewBubble(
-    wingRes: Int,
-    alignment: Alignment,
-    xOffset: Dp,
-    showWing: Boolean,
-    content: @Composable () -> Unit,
+private fun BubbleStickerEditor(
+    sticker: BubbleStickerConfig,
+    onEnabledChange: (Boolean) -> Unit,
+    onPickImage: () -> Unit,
+    onReset: () -> Unit,
+    onRemove: () -> Unit,
 ) {
-    Box {
-        content()
-        if (showWing) {
-            Box(modifier = Modifier.matchParentSize()) {
-                Image(
-                    painter = painterResource(wingRes),
-                    contentDescription = null,
-                    modifier = Modifier
-                        .align(alignment)
-                        .offset(x = xOffset, y = (-14).dp)
-                        .size(28.dp),
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "小贴纸",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            Switch(
+                checked = sticker.enabled,
+                onCheckedChange = onEnabledChange,
+            )
+        }
+        if (sticker.enabled) {
+            val isDefault = sticker.copy(enabled = true) == BubbleStickerConfig.DEFAULT
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (sticker.imagePath == null) "内置小翅膀" else "自定义图片",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
                 )
+                TextButton(
+                    onClick = onPickImage,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    Text("换图片", style = MaterialTheme.typography.labelMedium)
+                }
+                TextButton(
+                    onClick = onReset,
+                    enabled = !isDefault,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    Text("恢复默认", style = MaterialTheme.typography.labelMedium)
+                }
+                TextButton(
+                    onClick = onRemove,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    Text("移除", style = MaterialTheme.typography.labelMedium)
+                }
             }
         }
     }
@@ -705,7 +880,7 @@ private fun BubblePresetSaveDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "保存当前的颜色、边框和圆角，之后从配色预设里一键切换。",
+                    text = "保存当前的颜色、边框、圆角和贴纸，之后从配色预设里一键切换。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

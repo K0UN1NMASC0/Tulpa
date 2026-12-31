@@ -165,6 +165,22 @@ object BubbleSplit {
         return han > 0 && kana * 4 < total
     }
 
+    /**
+     * 线下模式里的旁白：没有配对译文的独立中文叙述段。
+     *
+     * 对白要么是日文原文（带译文），要么是带引号的中文译文；不带译文、也不以引号开头的
+     * 中文段落才是场景/动作旁白。只用于区分线下样式，不改变已有分条规则。
+     */
+    fun isNarrationSegment(segment: Segment): Boolean {
+        if (!segment.translation.isNullOrBlank()) return false
+        val text = StickerTags.stripAll(segment.original).trim()
+        if (text.isEmpty()) return false
+        if (text.startsWith("「") || text.startsWith("『") || text.startsWith("“") || text.startsWith("\"")) {
+            return false
+        }
+        return looksLikeChinese(text)
+    }
+
     /** 从一段日文的第一行开始，找出连续日文段落的最后一行（日文行之间可以隔空行）。 */
     private fun japaneseRunEnd(units: List<LineUnit>, start: Int): Int {
         var end = start

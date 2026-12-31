@@ -25,6 +25,14 @@ data class BubbleColorConfig(
     val cornerRadius: Int = 19,
     /** 是否启用自定义气泡（false则使用主题默认） */
     val enabled: Boolean = true,
+    /** 我的气泡边框色。null 表示沿用旧版的共用边框色 borderColor。 */
+    val userBorderColor: Long? = null,
+    /** TA 的气泡边框色。null 表示沿用旧版的共用边框色 borderColor。 */
+    val aiBorderColor: Long? = null,
+    /** 我的气泡贴纸。null 表示沿用旧版 Tulpa Pink 默认小翅膀。 */
+    val userSticker: BubbleStickerConfig? = null,
+    /** TA 的气泡贴纸。null 表示沿用旧版 Tulpa Pink 默认小翅膀。 */
+    val aiSticker: BubbleStickerConfig? = null,
 ) {
     companion object {
         val DEFAULT = BubbleColorConfig()
@@ -205,7 +213,47 @@ data class BubblePreset(
     val aiText: Long,
     val border: Long,
     val cornerRadius: Int = 16,
+    /** 新版独立边框色；旧预设 / 旧数据为 null 时回退 border。 */
+    val userBorder: Long? = null,
+    val aiBorder: Long? = null,
+    val userSticker: BubbleStickerConfig? = null,
+    val aiSticker: BubbleStickerConfig? = null,
 )
+
+enum class BubbleSide { USER, AI }
+
+/**
+ * 气泡外的小贴纸。
+ *
+ * xFraction / yFraction 是贴纸中心相对于气泡外框的位置：TA 的气泡以左上角为锚点，
+ * 我的气泡以右上角为锚点（横向镜像）。数值按气泡宽高归一化，所以气泡内容变长时
+ * 贴纸仍会跟着气泡走。sizeScale 以 28dp 为 1 倍。
+ */
+@Serializable
+data class BubbleStickerConfig(
+    val enabled: Boolean = true,
+    /** 用户选择的本地图片路径（已复制到应用私有目录）；null 表示使用内置小翅膀。 */
+    val imagePath: String? = null,
+    val xFraction: Float = 0.04f,
+    val yFraction: Float = 0f,
+    val sizeScale: Float = 1f,
+) {
+    fun normalized(): BubbleStickerConfig = copy(
+        xFraction = xFraction.coerceIn(MIN_FRACTION, MAX_FRACTION),
+        yFraction = yFraction.coerceIn(MIN_FRACTION, MAX_FRACTION),
+        sizeScale = sizeScale.coerceIn(MIN_SCALE, MAX_SCALE),
+    )
+
+    companion object {
+        const val BASE_SIZE_DP = 28f
+        const val MIN_SCALE = 0.5f
+        const val MAX_SCALE = 2.5f
+        const val MIN_FRACTION = 0f
+        const val MAX_FRACTION = 1f
+        val DEFAULT = BubbleStickerConfig()
+        val HIDDEN = BubbleStickerConfig(enabled = false)
+    }
+}
 
 fun BubblePreset.toBubbleColorConfig(): BubbleColorConfig = BubbleColorConfig(
     presetId = id,
@@ -216,9 +264,13 @@ fun BubblePreset.toBubbleColorConfig(): BubbleColorConfig = BubbleColorConfig(
     borderColor = border,
     cornerRadius = cornerRadius,
     enabled = true,
+    userBorderColor = userBorder ?: border,
+    aiBorderColor = aiBorder ?: border,
+    userSticker = userSticker,
+    aiSticker = aiSticker,
 )
 
-/** 把当前气泡配置存成可命名的预设（只保存配色与圆角）。 */
+/** 把当前气泡配置存成可命名的预设（配色、圆角、独立边框与贴纸）。 */
 fun BubbleColorConfig.toBubblePreset(id: String, name: String): BubblePreset = BubblePreset(
     id = id,
     name = name,
@@ -228,6 +280,10 @@ fun BubbleColorConfig.toBubblePreset(id: String, name: String): BubblePreset = B
     aiText = aiTextColor,
     border = borderColor,
     cornerRadius = cornerRadius,
+    userBorder = effectiveUserBorderColor,
+    aiBorder = effectiveAiBorderColor,
+    userSticker = effectiveUserSticker,
+    aiSticker = effectiveAiSticker,
 )
 
 private val BUBBLE_HEX_COLOR = Regex("^#?[0-9a-fA-F]{6}$")
@@ -244,6 +300,46 @@ fun parseBubbleColorHex(input: String): Long? {
     return 0xFF000000L or rgb
 }
 
-/** 气泡角落的小翅膀只属于最初默认的 Tulpa Pink 预设。 */
+/** 兼容旧版：默认的 Tulpa Pink 预设带小翅膀。 */
 val BubbleColorConfig.showBubbleWings: Boolean
     get() = enabled && presetId == "tulpa_pink"
+
+/** 边框色优先用独立值；旧配置只设了 borderColor 时自动回退。 */
+val BubbleColorConfig.effectiveUserBorderColor: Long
+    get() = userBorderColor ?: borderColor
+
+val BubbleColorConfig.effectiveAiBorderColor: Long
+    get() = aiBorderColor ?: borderColor
+
+fun BubbleColorConfig.borderColorFor(side: BubbleSide): Long =
+    if (side == BubbleSide.USER) effectiveUserBorderColor else effectiveAiBorderColor
+
+fun BubbleColorConfig.withBorderColor(side: BubbleSide, color: Long): BubbleColorConfig =
+    if (side == BubbleSide.USER) copy(userBorderColor = color) else copy(aiBorderColor = color)
+
+private fun BubbleColorConfig.legacySticker(): BubbleStickerConfig =
+    if (presetId == "tulpa_pink") BubbleStickerConfig.DEFAULT else BubbleStickerConfig.HIDDEN
+
+/** 兼容旧版只认 Tulpa Pink 的规则，同时允许任意新配置自带贴纸。 */
+val BubbleColorConfig.effectiveUserSticker: BubbleStickerConfig
+    get() = (userSticker ?: legacySticker()).normalized()
+
+val BubbleColorConfig.effectiveAiSticker: BubbleStickerConfig
+    get() = (aiSticker ?: legacySticker()).normalized()
+
+fun BubbleColorConfig.stickerFor(side: BubbleSide): BubbleStickerConfig =
+    if (side == BubbleSide.USER) effectiveUserSticker else effectiveAiSticker
+
+fun BubbleColorConfig.withSticker(side: BubbleSide, sticker: BubbleStickerConfig): BubbleColorConfig =
+    if (side == BubbleSide.USER) copy(userSticker = sticker.normalized()) else copy(aiSticker = sticker.normalized())
+
+/**
+ * 编辑任意一个字段前先固化旧配置的有效值，避免切到自定义预设时把另一边原本的
+ * 小翅膀 / 共用边框意外丢掉。
+ */
+fun BubbleColorConfig.materializedForEditing(): BubbleColorConfig = copy(
+    userBorderColor = effectiveUserBorderColor,
+    aiBorderColor = effectiveAiBorderColor,
+    userSticker = effectiveUserSticker,
+    aiSticker = effectiveAiSticker,
+)

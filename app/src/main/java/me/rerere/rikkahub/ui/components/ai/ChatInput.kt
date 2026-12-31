@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.combinedClickable
@@ -126,6 +127,8 @@ import me.rerere.rikkahub.ui.context.LocalASRState
 import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.hooks.ChatInputState
+import me.rerere.rikkahub.ui.pages.chat.LocalOfflineChat
+import me.rerere.rikkahub.ui.theme.OfflineRosePalette
 import me.rerere.rikkahub.utils.StickerTags
 import me.rerere.rikkahub.utils.SoundEffectPlayer
 import org.koin.compose.koinInject
@@ -151,12 +154,13 @@ fun ChatInput(
 ) {
     val toaster = LocalToaster.current
     val assistant = settings.getCurrentAssistant()
+    val offlineChat = LocalOfflineChat.current
     val quickMessages = remember(settings.quickMessages, assistant.quickMessageIds) {
         settings.getQuickMessagesOfAssistant(assistant)
     }
     val hazeTintColor = MaterialTheme.colorScheme.surfaceContainerLow
-    val isLiquid = settings.displaySetting.glassStyle == GlassStyle.LIQUID
-    val isBlur = settings.displaySetting.glassStyle != GlassStyle.NONE
+    val isLiquid = !offlineChat && settings.displaySetting.glassStyle == GlassStyle.LIQUID
+    val isBlur = !offlineChat && settings.displaySetting.glassStyle != GlassStyle.NONE
     // 玻璃强度：0 = 最通透，1 = 最浑厚。同时驱动 tint 透明度和模糊半径
     val glassIntensity = settings.displaySetting.glassIntensity.coerceIn(0f, 1f)
     val liquidTintAlpha = 0.02f + glassIntensity * 0.16f
@@ -231,6 +235,9 @@ fun ChatInput(
     ) {
         Column(
             modifier = modifier
+                .then(
+                    if (offlineChat) Modifier.background(OfflineRosePalette.InputScrim) else Modifier
+                )
                 .imePadding()
                 .navigationBarsPadding()
                 .padding(horizontal = 8.dp)
@@ -255,12 +262,22 @@ fun ChatInput(
                     ),
                 shape = containerShape,
                 tonalElevation = 0.dp,
-                border = BorderStroke(
-                    if (isLiquid) 0.5.dp else 1.dp,
-                    if (isLiquid) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
-                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                ),
-                color = if (isBlur) Color.Transparent else hazeTintColor,
+                border = if (offlineChat) {
+                    BorderStroke(1.dp, OfflineRosePalette.InputBorder)
+                } else {
+                    BorderStroke(
+                        if (isLiquid) 0.5.dp else 1.dp,
+                        if (isLiquid) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    )
+                },
+                color = if (offlineChat) {
+                    OfflineRosePalette.InputFill
+                } else if (isBlur) {
+                    Color.Transparent
+                } else {
+                    hazeTintColor
+                },
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -368,15 +385,31 @@ fun ChatInput(
                                         }
                                     )
                             ) {
-                                val containerColor = when {
-                                    loading -> MaterialTheme.colorScheme.errorContainer
-                                    state.isEmpty() -> MaterialTheme.colorScheme.surfaceContainerHigh
-                                    else -> MaterialTheme.colorScheme.primary
+                                val containerColor = if (offlineChat) {
+                                    when {
+                                        loading -> OfflineRosePalette.ActionFill
+                                        state.isEmpty() -> OfflineRosePalette.ActionFill
+                                        else -> OfflineRosePalette.SendFill
+                                    }
+                                } else {
+                                    when {
+                                        loading -> MaterialTheme.colorScheme.errorContainer
+                                        state.isEmpty() -> MaterialTheme.colorScheme.surfaceContainerHigh
+                                        else -> MaterialTheme.colorScheme.primary
+                                    }
                                 }
-                                val contentColor = when {
-                                    loading -> MaterialTheme.colorScheme.onErrorContainer
-                                    state.isEmpty() -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                                    else -> MaterialTheme.colorScheme.onPrimary
+                                val contentColor = if (offlineChat) {
+                                    when {
+                                        loading -> OfflineRosePalette.ActionIcon
+                                        state.isEmpty() -> OfflineRosePalette.ActionIcon.copy(alpha = 0.45f)
+                                        else -> OfflineRosePalette.SendContent
+                                    }
+                                } else {
+                                    when {
+                                        loading -> MaterialTheme.colorScheme.onErrorContainer
+                                        state.isEmpty() -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                        else -> MaterialTheme.colorScheme.onPrimary
+                                    }
                                 }
                                 Surface(
                                     modifier = Modifier.fillMaxSize(),
@@ -414,13 +447,18 @@ private fun ActionIconButton(
     onClick: () -> Unit,
     content: @Composable () -> Unit,
 ) {
+    val offlineChat = LocalOfflineChat.current
     Surface(
         onClick = onClick,
         modifier = Modifier.size(34.dp),
         shape = CircleShape,
         tonalElevation = 0.dp,
         // 小圆底跟着主题走：浅色主题浅、深色主题深，不再是一块透明
-        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+        color = if (offlineChat) OfflineRosePalette.ActionFill
+        else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+        contentColor = if (offlineChat) OfflineRosePalette.ActionIcon
+        else MaterialTheme.colorScheme.onSecondaryContainer,
+        border = if (offlineChat) BorderStroke(1.dp, OfflineRosePalette.ActionBorder) else null,
     ) {
         Box(
             modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center
@@ -437,6 +475,7 @@ private fun TextInputRow(
     onSendMessage: () -> Unit,
 ) {
     val settings = LocalSettings.current
+    val offlineChat = LocalOfflineChat.current
     val filesManager: FilesManager = koinInject()
     val assistant = settings.getCurrentAssistant()
     val quickMessages = remember(settings.quickMessages, assistant.quickMessageIds) {
@@ -558,6 +597,24 @@ private fun TextInputRow(
             )
         }
 
+        val textFieldColors = TextFieldDefaults.colors().copy(
+            unfocusedIndicatorColor = Color.Transparent,
+            focusedIndicatorColor = Color.Transparent,
+            focusedContainerColor = Color.Transparent,
+            unfocusedContainerColor = Color.Transparent,
+        ).let { colors ->
+            if (offlineChat) {
+                colors.copy(
+                    focusedTextColor = OfflineRosePalette.InputText,
+                    unfocusedTextColor = OfflineRosePalette.InputText,
+                    cursorColor = OfflineRosePalette.Accent,
+                    focusedPlaceholderColor = OfflineRosePalette.Placeholder,
+                    unfocusedPlaceholderColor = OfflineRosePalette.Placeholder,
+                )
+            } else {
+                colors
+            }
+        }
         TextField(
             state = state.textContent,
             modifier = Modifier
@@ -569,7 +626,10 @@ private fun TextInputRow(
                 },
             shape = MaterialTheme.shapes.largeIncreased,
             placeholder = {
-                Text(stringResource(R.string.chat_input_placeholder))
+                Text(
+                    text = stringResource(R.string.chat_input_placeholder),
+                    color = if (offlineChat) OfflineRosePalette.Placeholder else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             },
             lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
             keyboardOptions = KeyboardOptions(
@@ -580,12 +640,7 @@ private fun TextInputRow(
                     onSendMessage()
                 }
             },
-            colors = TextFieldDefaults.colors().copy(
-                unfocusedIndicatorColor = Color.Transparent,
-                focusedIndicatorColor = Color.Transparent,
-                focusedContainerColor = Color.Transparent,
-                unfocusedContainerColor = Color.Transparent,
-            ),
+            colors = textFieldColors,
             trailingIcon = {
                 if (isFocused) {
                     IconButton(

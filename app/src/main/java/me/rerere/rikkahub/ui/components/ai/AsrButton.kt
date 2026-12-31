@@ -15,6 +15,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,6 +48,8 @@ import me.rerere.rikkahub.R
 import me.rerere.asr.ASRStatus
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Voice
+import me.rerere.rikkahub.ui.pages.chat.LocalOfflineChat
+import me.rerere.rikkahub.ui.theme.OfflineRosePalette
 
 private enum class AsrDisplayState {
     Idle, Connecting, Active
@@ -57,20 +60,35 @@ internal fun AsrButton(
     state: ASRState,
     onClick: () -> Unit,
 ) {
+    val offlineChat = LocalOfflineChat.current
     val isIdle = state.status == ASRStatus.Idle
-    val targetContainerColor = when (state.status) {
-        ASRStatus.Idle -> Color.Transparent
-        ASRStatus.Connecting -> MaterialTheme.colorScheme.secondaryContainer
-        ASRStatus.Listening -> MaterialTheme.colorScheme.primaryContainer
-        ASRStatus.Stopping -> MaterialTheme.colorScheme.tertiaryContainer
-        ASRStatus.Error -> MaterialTheme.colorScheme.errorContainer
+    val targetContainerColor = if (offlineChat) {
+        when (state.status) {
+            ASRStatus.Listening, ASRStatus.Stopping -> OfflineRosePalette.SendFill
+            else -> OfflineRosePalette.ActionFill
+        }
+    } else {
+        when (state.status) {
+            ASRStatus.Idle -> Color.Transparent
+            ASRStatus.Connecting -> MaterialTheme.colorScheme.secondaryContainer
+            ASRStatus.Listening -> MaterialTheme.colorScheme.primaryContainer
+            ASRStatus.Stopping -> MaterialTheme.colorScheme.tertiaryContainer
+            ASRStatus.Error -> MaterialTheme.colorScheme.errorContainer
+        }
     }
-    val targetContentColor = when (state.status) {
-        ASRStatus.Idle -> LocalContentColor.current
-        ASRStatus.Connecting -> MaterialTheme.colorScheme.onSecondaryContainer
-        ASRStatus.Listening -> MaterialTheme.colorScheme.onPrimaryContainer
-        ASRStatus.Stopping -> MaterialTheme.colorScheme.onTertiaryContainer
-        ASRStatus.Error -> MaterialTheme.colorScheme.onErrorContainer
+    val targetContentColor = if (offlineChat) {
+        when (state.status) {
+            ASRStatus.Listening, ASRStatus.Stopping -> OfflineRosePalette.SendContent
+            else -> OfflineRosePalette.ActionIcon
+        }
+    } else {
+        when (state.status) {
+            ASRStatus.Idle -> LocalContentColor.current
+            ASRStatus.Connecting -> MaterialTheme.colorScheme.onSecondaryContainer
+            ASRStatus.Listening -> MaterialTheme.colorScheme.onPrimaryContainer
+            ASRStatus.Stopping -> MaterialTheme.colorScheme.onTertiaryContainer
+            ASRStatus.Error -> MaterialTheme.colorScheme.onErrorContainer
+        }
     }
     val containerColor by animateColorAsState(
         targetValue = targetContainerColor,
@@ -98,6 +116,7 @@ internal fun AsrButton(
         shape = CircleShape,
         tonalElevation = if (isIdle) 0.dp else 2.dp,
         color = containerColor,
+        border = if (offlineChat) BorderStroke(1.dp, OfflineRosePalette.ActionBorder) else null,
     ) {
         AnimatedContent(
             targetState = displayState,

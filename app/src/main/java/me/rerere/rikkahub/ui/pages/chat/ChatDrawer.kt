@@ -952,7 +952,7 @@ private fun AnniversaryRow(
             painter = painterResource(R.drawable.ic_heart),
             contentDescription = null,
             modifier = Modifier.size(14.dp),
-            tint = MaterialTheme.colorScheme.primary,
+            tint = PlateAccent,
         )
         Text(
             text = if (days != null && days > 0) "与你相遇第 $days 天" else "点此设置相遇纪念日",
@@ -1049,12 +1049,41 @@ private fun MemoryRow(
 private const val PLATE_ASPECT = 752f / 534f
 /** 顶部背景卡片的宽高比，也用作选图后的固定裁剪比例 */
 private const val PROFILE_CARD_ASPECT = 1.58f
-/** 盘子是白瓷，文字用固定暖深色；否则深色主题下白字压白盘会看不见 */
-private val PlateTextStrong = Color(0xFF5E4A43)
-private val PlateTextWeak = Color(0xFF8C766C)
+/** 盘子是白瓷，文字用固定深莓棕；否则深色主题下白字压白盘会看不见 */
+private val PlateTextStrong = Color(0xFF6E4A54)
+private val PlateTextWeak = Color(0xFF8A616C)
+private val PlateAccent = Color(0xFFB36A82)
+private val PlateBacking = Color(0xD9FFF9F7)
+private val ProfileAvatarShadow = Color(0x24825260)
+
+/** 统一的圆形白边头像：纯白描边 + 柔和暖粉投影，保留 UIAvatar 自己的点击与编辑入口。 */
+@Composable
+private fun FramedProfileAvatar(
+    size: androidx.compose.ui.unit.Dp,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .shadow(
+                elevation = 8.dp,
+                shape = CircleShape,
+                clip = false,
+                ambientColor = ProfileAvatarShadow,
+                spotColor = ProfileAvatarShadow,
+            )
+            .clip(CircleShape)
+            .background(Color.White)
+            .padding(2.5.dp)
+            .clip(CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        content()
+    }
+}
 
 /**
- * 侧栏头像卡片：助手与用户的头像并排「坐在」盘子上，头像和盘子居中偏下放在圆角背景框内。
+ * 侧栏头像卡片：助手与用户的头像并排「坐在」盘子上，整体位于圆角背景框的中部偏上。
  * 名字与相遇纪念日压在盘子内，用暖深色保证白瓷上可读；点击背景框可自定义图片。
  */
 @Composable
@@ -1082,7 +1111,8 @@ private fun DrawerProfileCard(
         val cardHeight = cardWidth / PROFILE_CARD_ASPECT
         val plateWidth = cardWidth * 0.66f
         val plateHeight = plateWidth / PLATE_ASPECT
-        val avatarSize = plateWidth * 0.40f
+        // 两个头像比旧版缩小到 85%，中间留出呼吸感，不再互相挤压
+        val avatarSize = plateWidth * 0.34f
         // 卡片背后的圆角长方形背景，点击可替换自定义图片
         Box(
             modifier = Modifier
@@ -1102,11 +1132,10 @@ private fun DrawerProfileCard(
                 )
             }
         }
-        // 盘子 + 头像：水平居中，垂直方向中间偏下，并稍微向下突出卡片
+        // 盘子 + 头像：水平居中、垂直居中偏上
         Box(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .offset(y = 28.dp)
+                .align(Alignment.Center)
                 .width(plateWidth)
                 .height(plateHeight),
         ) {
@@ -1120,51 +1149,65 @@ private fun DrawerProfileCard(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(horizontal = 12.dp)
-                    .padding(top = plateHeight * 0.055f),
+                    .padding(top = plateHeight * 0.085f),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(0.dp),
             ) {
-                // 两个头像并排相切，坐在盘子内沿
+                // 两个头像并排居中，各自有白色描边和暖粉柔影
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(0.dp),
-                ) {
-                    UIAvatar(
-                        name = assistantName,
-                        value = assistantAvatar,
-                        onClick = onEditAssistant,
-                        modifier = Modifier.size(avatarSize),
-                    )
-                    UIAvatar(
-                        name = userName,
-                        value = userAvatar,
-                        onUpdate = onUpdateUserAvatar,
-                        showEditIndicator = showUserAvatarEditBadge,
-                        modifier = Modifier.size(avatarSize),
-                    )
-                }
-                Spacer(Modifier.height(2.dp))
-                Row(
-                    modifier = Modifier
-                        .clip(MaterialTheme.shapes.small)
-                        .clickable { onEditNickname() }
-                        .padding(horizontal = 6.dp, vertical = 0.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text(
-                        text = "$assistantName · $userName",
-                        style = MaterialTheme.typography.titleSmall,
-                        lineHeight = 18.sp,
-                        color = PlateTextStrong,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
+                    FramedProfileAvatar(avatarSize) {
+                        UIAvatar(
+                            name = assistantName,
+                            value = assistantAvatar,
+                            onClick = onEditAssistant,
+                            modifier = Modifier.size(avatarSize - 5.dp),
+                        )
+                    }
+                    FramedProfileAvatar(avatarSize) {
+                        UIAvatar(
+                            name = userName,
+                            value = userAvatar,
+                            onUpdate = onUpdateUserAvatar,
+                            showEditIndicator = showUserAvatarEditBadge,
+                            modifier = Modifier.size(avatarSize - 5.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.size(4.dp))
+                Column(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(PlateBacking)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(0.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(MaterialTheme.shapes.small)
+                            .clickable { onEditNickname() }
+                            .padding(horizontal = 6.dp, vertical = 0.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = "$assistantName · $userName",
+                            style = MaterialTheme.typography.titleSmall,
+                            lineHeight = 18.sp,
+                            color = PlateTextStrong,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                    }
+                    AnniversaryRow(
+                        anniversaryDate = anniversaryDate,
+                        onSet = onAnniversarySet,
                     )
                 }
-                AnniversaryRow(
-                    anniversaryDate = anniversaryDate,
-                    onSet = onAnniversarySet,
-                )
             }
         }
     }

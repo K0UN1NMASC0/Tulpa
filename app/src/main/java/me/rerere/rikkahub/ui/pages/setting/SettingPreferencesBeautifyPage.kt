@@ -183,6 +183,7 @@ fun SettingPreferencesBeautifyPage(vm: SettingVM = koinViewModel()) {
             item {
                 BubbleDesignerSection(
                     displaySetting = displaySetting,
+                    settings = settings,
                     onDisplaySettingChange = ::updateDisplaySetting,
                     modifier = Modifier.padding(horizontal = 8.dp),
                 )

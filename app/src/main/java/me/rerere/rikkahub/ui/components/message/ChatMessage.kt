@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -128,11 +129,17 @@ import kotlin.time.Duration.Companion.milliseconds
 import androidx.compose.foundation.BorderStroke
 import coil3.compose.AsyncImage
 import me.rerere.rikkahub.data.model.QuickMessage
-import me.rerere.rikkahub.data.model.showBubbleWings
+import me.rerere.rikkahub.data.model.BubbleSide
+import me.rerere.rikkahub.data.model.BubbleStickerConfig
+import me.rerere.rikkahub.data.model.effectiveAiBorderColor
+import me.rerere.rikkahub.data.model.effectiveAiSticker
+import me.rerere.rikkahub.data.model.effectiveUserBorderColor
+import me.rerere.rikkahub.data.model.effectiveUserSticker
 import androidx.compose.ui.layout.ContentScale
 import me.rerere.rikkahub.utils.VoiceBlockUtils
 import me.rerere.rikkahub.data.voice.VoiceCacheManager
 import me.rerere.rikkahub.ui.pages.chat.LocalOfflineChat
+import me.rerere.rikkahub.ui.theme.OfflineRosePalette
 
 @Composable
 fun ChatMessage(
@@ -157,6 +164,7 @@ fun ChatMessage(
 ) {
     val message = node.messages[node.selectIndex]
     val settings = LocalSettings.current.displaySetting
+    val offlineChat = LocalOfflineChat.current
     val chatFontFamily = LocalChatFontFamily.current ?: rememberChatFontFamily(settings)
     val textStyle = LocalTextStyle.current.copy(
         fontSize = LocalTextStyle.current.fontSize * settings.fontSizeRatio,
@@ -254,7 +262,11 @@ fun ChatMessage(
                 Text(
                     text = message.createdAt.toJavaLocalDateTime().toMessageTimeString(),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                    color = if (offlineChat) {
+                        OfflineRosePalette.MetaText
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                    },
                     maxLines = 1,
                 )
             }
@@ -447,7 +459,17 @@ private fun MessagePartsBlock(
                 when (val part = block.part) {
                     is UIMessagePart.Text -> {
                         val bubbleConfig = settings.displaySetting.bubbleColorConfig
-                        val wingEnabled = !offlineChat && bubbleConfig.showBubbleWings
+                        val hiddenSticker = BubbleStickerConfig.HIDDEN
+                        val userSticker = if (offlineChat || !bubbleConfig.enabled) {
+                            hiddenSticker
+                        } else {
+                            bubbleConfig.effectiveUserSticker
+                        }
+                        val aiSticker = if (offlineChat || !bubbleConfig.enabled) {
+                            hiddenSticker
+                        } else {
+                            bubbleConfig.effectiveAiSticker
+                        }
                         val cornerRadius = if (offlineChat) {
                             22.dp
                         } else if (bubbleConfig.enabled) {
@@ -461,39 +483,45 @@ private fun MessagePartsBlock(
                         val aiBubbleShape = RoundedCornerShape(
                             cornerRadius
                         )
-                        val bubbleAlpha = if (offlineChat) 0.95f else settings.displaySetting.bubbleOpacity
                         val userBubbleColor = if (offlineChat) {
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = bubbleAlpha)
+                            OfflineRosePalette.UserBubble
                         } else if (bubbleConfig.enabled) {
                             Color(bubbleConfig.userBubbleColor.toInt()).copy(alpha = settings.displaySetting.bubbleOpacity)
                         } else {
                             MaterialTheme.colorScheme.primaryContainer.copy(alpha = settings.displaySetting.bubbleOpacity)
                         }
                         val aiBubbleColor = if (offlineChat) {
-                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = bubbleAlpha)
+                            OfflineRosePalette.AiBubble
                         } else if (bubbleConfig.enabled) {
                             Color(bubbleConfig.aiBubbleColor.toInt()).copy(alpha = settings.displaySetting.bubbleOpacity)
                         } else {
                             MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = settings.displaySetting.bubbleOpacity)
                         }
                         val userTextStyle = if (offlineChat) {
-                            LocalTextStyle.current.copy(color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            LocalTextStyle.current.copy(color = OfflineRosePalette.UserText)
                         } else if (bubbleConfig.enabled) {
                             LocalTextStyle.current.copy(color = Color(bubbleConfig.userTextColor.toInt()))
                         } else {
                             LocalTextStyle.current
                         }
                         val aiTextStyle = if (offlineChat) {
-                            LocalTextStyle.current.copy(color = MaterialTheme.colorScheme.onSurface)
+                            LocalTextStyle.current.copy(color = OfflineRosePalette.AiText)
                         } else if (bubbleConfig.enabled) {
                             LocalTextStyle.current.copy(color = Color(bubbleConfig.aiTextColor.toInt()))
                         } else {
                             LocalTextStyle.current
                         }
-                        val bubbleBorder = if (offlineChat) {
-                            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                        } else if (bubbleConfig.enabled && bubbleConfig.borderColor != 0L) {
-                            BorderStroke(1.dp, Color(bubbleConfig.borderColor.toInt()))
+                        val userBubbleBorder = if (offlineChat) {
+                            BorderStroke(1.dp, OfflineRosePalette.UserBorder)
+                        } else if (bubbleConfig.enabled && bubbleConfig.effectiveUserBorderColor != 0L) {
+                            BorderStroke(1.dp, Color(bubbleConfig.effectiveUserBorderColor.toInt()))
+                        } else {
+                            null
+                        }
+                        val aiBubbleBorder = if (offlineChat) {
+                            BorderStroke(1.dp, OfflineRosePalette.AiBorder)
+                        } else if (bubbleConfig.enabled && bubbleConfig.effectiveAiBorderColor != 0L) {
+                            BorderStroke(1.dp, Color(bubbleConfig.effectiveAiBorderColor.toInt()))
                         } else {
                             null
                         }
@@ -506,12 +534,9 @@ private fun MessagePartsBlock(
                                     onBoundsChanged = onBubbleBoundsChanged,
                                     onDisposed = onBubbleDisposed,
                                 ) {
-                                    BubbleWithWing(
-                                        wingRes = R.drawable.bubble_wing_pink,
-                                        alignment = Alignment.TopEnd,
-                                        // 28dp 小翅膀贴在右上角：比上一版向内 8dp、上移 8dp，翼尖仍不挡住气泡文字。
-                                        xOffset = 8.dp,
-                                        enabled = wingEnabled,
+                                    BubbleStickerFrame(
+                                        sticker = userSticker,
+                                        side = BubbleSide.USER,
                                     ) {
                                     Surface(
                                         modifier = Modifier
@@ -522,7 +547,7 @@ private fun MessagePartsBlock(
                                             ),
                                         shape = userBubbleShape,
                                         color = userBubbleColor,
-                                        border = bubbleBorder,
+                                        border = userBubbleBorder,
                                     ) {
                                         Column(
                                             modifier = Modifier.padding(8.dp),
@@ -577,7 +602,11 @@ private fun MessagePartsBlock(
                                 } else {
                                     MaterialTheme.colorScheme.onSurface
                                 }
-                                val translationColor = resolvedTextColor.copy(alpha = 0.78f)
+                                val translationColor = if (offlineChat) {
+                                    OfflineRosePalette.TranslationText
+                                } else {
+                                    resolvedTextColor.copy(alpha = 0.78f)
+                                }
                                 val canSplit = settings.displaySetting.replyBubbleSplitEnabled &&
                                     BubbleSplit.isEligible(
                                         messageCreatedAtMs = messageCreatedAtMs,
@@ -602,12 +631,24 @@ private fun MessagePartsBlock(
                                     )
 
                                 // 每个分条气泡各自渲染、各自回弹；语音块排在它们下面
-                                Column(
-                                    verticalArrangement = Arrangement.spacedBy(
-                                        settings.displaySetting.normalizedReplyBubbleSpacing().dp
-                                    )
-                                ) {
+                                val replyBubbleSpacing = settings.displaySetting.normalizedReplyBubbleSpacing()
+                                val narrationSegments = remember(bubbleSegments, offlineChat) {
+                                    bubbleSegments.map { offlineChat && BubbleSplit.isNarrationSegment(it) }
+                                }
+                                Column {
                                     bubbleSegments.forEachIndexed { segmentIndex, segment ->
+                                        if (segmentIndex > 0) {
+                                            val narrationNearby = offlineChat && (
+                                                narrationSegments[segmentIndex] ||
+                                                    narrationSegments[segmentIndex - 1]
+                                                )
+                                            val gap = if (narrationNearby) {
+                                                (replyBubbleSpacing * 0.5f).coerceAtLeast(2f)
+                                            } else {
+                                                replyBubbleSpacing.toFloat()
+                                            }
+                                            Spacer(modifier = Modifier.height(gap.dp))
+                                        }
                                         val bubbleKey = block.index * 1000 + segmentIndex
                                         BubblePopIn(
                                             index = segmentIndex,
@@ -621,46 +662,52 @@ private fun MessagePartsBlock(
                                             ) {
                                                 RenderAiTextSegment(
                                                     text = segment.original,
-                                                    showBubble = settings.displaySetting.showAssistantBubble,
                                                     bubbleShape = aiBubbleShape,
                                                     bubbleColor = aiBubbleColor,
-                                                    bubbleBorder = bubbleBorder,
+                                                    bubbleBorder = aiBubbleBorder,
                                                     textStyle = aiTextStyle,
-                                                    showWing = wingEnabled,
+                                                    sticker = aiSticker,
                                                     assistant = assistant,
                                                     quickMessages = settings.quickMessages,
                                                     handleClickCitation = handleClickCitation,
                                                     translation = segment.translation,
-                                                    dividerColor = translationColor,
+                                                    dividerColor = if (offlineChat) {
+                                                        OfflineRosePalette.BubbleDivider
+                                                    } else {
+                                                        Color.Unspecified
+                                                    },
                                                     translationColor = translationColor,
                                                     loading = loading,
+                                                    narration = narrationSegments[segmentIndex],
                                                 )
                                             }
                                         }
                                     }
 
-                                // Render voice bubble below the main bubble if voice block exists
-                                if (voiceContent != null) {
-                                    val voiceCacheManager = remember { VoiceCacheManager(context) }
-                                    // Use same color as AI bubble but with bubbleOpacity for background
-                                    val voiceBubbleColor = aiBubbleColor
-                                    val voiceTextColor = if (offlineChat) {
-                                        MaterialTheme.colorScheme.onSurface
-                                    } else if (bubbleConfig.enabled) {
-                                        Color(bubbleConfig.aiTextColor.toInt())
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
+                                    // Render voice bubble below the main bubble if voice block exists
+                                    if (voiceContent != null) {
+                                        Spacer(modifier = Modifier.height(replyBubbleSpacing.dp))
+                                        val voiceCacheManager = remember { VoiceCacheManager(context) }
+                                        // Use same color as AI bubble but with bubbleOpacity for background
+                                        val voiceBubbleColor = aiBubbleColor
+                                        val voiceTextColor = if (offlineChat) {
+                                            OfflineRosePalette.AiText
+                                        } else if (bubbleConfig.enabled) {
+                                            Color(bubbleConfig.aiTextColor.toInt())
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        }
+                                        VoiceBubble(
+                                            voiceText = voiceContent,
+                                            voiceCacheManager = voiceCacheManager,
+                                            bubbleShape = aiBubbleShape,
+                                            bubbleColor = voiceBubbleColor,
+                                            bubbleBorder = aiBubbleBorder,
+                                            textColor = voiceTextColor,
+                                            textStyle = aiTextStyle,
+                                            sticker = aiSticker,
+                                        )
                                     }
-                                    VoiceBubble(
-                                        voiceText = voiceContent,
-                                        voiceCacheManager = voiceCacheManager,
-                                        bubbleShape = aiBubbleShape,
-                                        bubbleColor = voiceBubbleColor,
-                                        bubbleBorder = bubbleBorder,
-                                        textColor = voiceTextColor,
-                                        textStyle = aiTextStyle,
-                                    )
-                                }
                                 } // end Column wrapper for voice block ordering
                             }
                         }
@@ -876,33 +923,6 @@ private fun MessagePartsBlock(
     }
 }
 
-/** 在线模式的默认气泡角花：AI 左上白色、用户右上粉色，略微探出气泡外。 */
-@Composable
-private fun BubbleWithWing(
-    wingRes: Int,
-    alignment: Alignment,
-    xOffset: Dp,
-    enabled: Boolean,
-    content: @Composable () -> Unit,
-) {
-    Box {
-        content()
-        if (enabled) {
-            // 单独铺一层 matchParentSize，翅膀略微探出气泡也不影响气泡本身的测量尺寸。
-            Box(modifier = Modifier.matchParentSize()) {
-                Image(
-                    painter = painterResource(wingRes),
-                    contentDescription = null,
-                    modifier = Modifier
-                        .align(alignment)
-                        .offset(x = xOffset, y = (-14).dp)
-                        .size(28.dp),
-                )
-            }
-        }
-    }
-}
-
 /**
  * 渲染 AI 文本内容。
  *
@@ -913,8 +933,7 @@ private fun BubbleWithWing(
 @Composable
 private fun RenderAiTextSegment(
     text: String,
-    showBubble: Boolean,
-    showWing: Boolean,
+    sticker: BubbleStickerConfig,
     bubbleShape: Shape,
     bubbleColor: Color,
     bubbleBorder: BorderStroke?,
@@ -926,6 +945,7 @@ private fun RenderAiTextSegment(
     dividerColor: Color = Color.Unspecified,
     translationColor: Color = Color.Unspecified,
     loading: Boolean = false,
+    narration: Boolean = false,
 ) {
     val displayText = remember(text, loading) {
         if (loading) StickerTags.stripIncompleteTail(text) else text
@@ -943,8 +963,16 @@ private fun RenderAiTextSegment(
     val resolvedDividerColor = if (dividerColor != Color.Unspecified) {
         dividerColor
     } else {
-        resolvedTranslationColor
-    }.copy(alpha = resolvedTranslationColor.alpha * 0.35f)
+        resolvedTranslationColor.copy(alpha = resolvedTranslationColor.alpha * 0.35f)
+    }
+    val segmentTextStyle = if (narration) {
+        textStyle.copy(
+            color = OfflineRosePalette.NarrationText,
+            fontSize = textStyle.fontSize * 0.92f,
+        )
+    } else {
+        textStyle
+    }
 
     var translationDividerY by remember { mutableStateOf<Float?>(null) }
     val content: @Composable () -> Unit = {
@@ -971,7 +999,7 @@ private fun RenderAiTextSegment(
                             scope = AssistantAffectScope.ASSISTANT,
                             visual = true,
                         ),
-                        style = textStyle,
+                        style = segmentTextStyle,
                         onClickCitation = handleClickCitation,
                     )
 
@@ -994,13 +1022,28 @@ private fun RenderAiTextSegment(
             }
         }
     }
-    if (showBubble) {
-        BubbleWithWing(
-            wingRes = R.drawable.bubble_wing_white,
-            alignment = Alignment.TopStart,
-            // 28dp 小翅膀贴在左上角：比上一版向内 8dp、上移 8dp，翼尖仍不挡住气泡文字。
-            xOffset = (-8).dp,
-            enabled = showWing,
+    if (narration) {
+        // 线下旁白：轻底、左侧细线，没有对话气泡的边框和贴纸。
+        Box(
+            modifier = Modifier
+                .animateContentSize()
+                .clip(RoundedCornerShape(10.dp))
+                .background(OfflineRosePalette.NarrationFill)
+                .drawBehind {
+                    drawRect(
+                        color = OfflineRosePalette.NarrationBar,
+                        topLeft = Offset.Zero,
+                        size = Size(2.dp.toPx(), size.height),
+                    )
+                }
+                .padding(start = 11.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
+        ) {
+            content()
+        }
+    } else {
+        BubbleStickerFrame(
+            sticker = sticker,
+            side = BubbleSide.AI,
         ) {
             Surface(
                 modifier = Modifier.animateContentSize(),
@@ -1012,10 +1055,6 @@ private fun RenderAiTextSegment(
                     content()
                 }
             }
-        }
-    } else {
-        Box(modifier = Modifier.animateContentSize()) {
-            content()
         }
     }
 }
