@@ -104,7 +104,7 @@ class DrawerAppearanceTest {
         assertEquals(preset, restored)
         assertEquals(0xFF241722, restored.appearance.darkBackgroundColor)
         assertEquals(0xFFF7E6EE, restored.appearance.darkTextColor)
-        assertEquals(0x47F0B2C8, restored.appearance.darkBorderColor)
+        assertEquals(0x47F0B2C8L, restored.appearance.darkBorderColor)
         assertTrue(JsonInstant.encodeToString(appearance).contains("sticker_1"))
     }
 
