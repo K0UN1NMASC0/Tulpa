@@ -634,8 +634,8 @@ private fun BubbleLivePreview(
                         )
                         ChatMessageUserAvatar(
                             message = aiPreviewMessage,
-                            avatar = settings.userAvatar,
-                            nickname = settings.userNickname,
+                            avatar = displaySetting.userAvatar,
+                            nickname = displaySetting.userNickname,
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -679,8 +679,8 @@ private fun BubbleLivePreview(
                         )
                         ChatMessageUserAvatar(
                             message = userPreviewMessage,
-                            avatar = settings.userAvatar,
-                            nickname = settings.userNickname,
+                            avatar = displaySetting.userAvatar,
+                            nickname = displaySetting.userNickname,
                             modifier = Modifier.weight(1f),
                         )
                     }
