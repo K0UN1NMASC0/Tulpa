@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -223,8 +224,8 @@ fun VoiceBubble(
                         color = textColor.copy(alpha = 0.72f),
                         fontSize = 11.sp,
                         letterSpacing = 0.3.sp,
-                        fontFeatureSettings = "tnum",
                         maxLines = 1,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
                     )
                     Spacer(Modifier.width(2.dp))
                     Row(
