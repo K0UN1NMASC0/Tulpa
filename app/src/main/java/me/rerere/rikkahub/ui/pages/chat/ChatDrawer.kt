@@ -87,23 +87,25 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import me.rerere.rikkahub.data.datastore.getCurrentAssistant
+import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.data.model.Avatar
 import androidx.compose.foundation.layout.height
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.datastore.GlassStyle
 import me.rerere.rikkahub.data.datastore.Settings
-import me.rerere.rikkahub.data.datastore.effectiveDrawerAppearance
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.model.Folder
 import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.ui.components.ai.AssistantPicker
 import me.rerere.rikkahub.ui.components.ai.TablerIcons
+import me.rerere.rikkahub.ui.components.ai.useCropLauncher
 import me.rerere.rikkahub.ui.components.ui.BackupReminderCard
 import me.rerere.rikkahub.ui.components.ui.Greeting
 import me.rerere.rikkahub.ui.components.ui.Tooltip
 import me.rerere.rikkahub.ui.components.ui.UIAvatar
 import me.rerere.rikkahub.ui.components.ui.UpdateCard
+import me.rerere.rikkahub.ui.components.ui.rememberGalleryImagePicker
 import androidx.compose.ui.draw.clip
 import kotlin.time.Clock
 import kotlinx.datetime.LocalDate
@@ -119,8 +121,11 @@ import me.rerere.rikkahub.ui.hooks.useEditState
 import me.rerere.rikkahub.ui.modifier.onClick
 import me.rerere.rikkahub.utils.navigateToChatPage
 import me.rerere.rikkahub.utils.toDp
+import me.rerere.rikkahub.utils.ImageUtils
+import me.rerere.common.android.appTempFolder
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
+import java.io.File
 import kotlin.uuid.Uuid
 
 @Composable
@@ -135,6 +140,57 @@ fun ChatDrawerContent(
     val toaster = LocalToaster.current
     val isPlayStore = rememberIsPlayStoreVersion()
     val repo = koinInject<ConversationRepository>()
+    val filesManager: FilesManager = koinInject()
+
+    var preCropTempFile by remember { mutableStateOf<File?>(null) }
+    val (_, launchProfileImageCrop) = useCropLauncher(
+        onCroppedImageReady = { croppedUri ->
+            val savedUri = filesManager.createChatFilesByContents(listOf(croppedUri)).firstOrNull()
+            if (savedUri != null) {
+                vm.updateSettings(
+                    settings.copy(
+                        displaySetting = settings.displaySetting.copy(
+                            drawerProfileImage = savedUri.toString()
+                        )
+                    )
+                )
+            } else {
+                toaster.showMood("背景图片保存失败", type = ToastType.Warning)
+            }
+        },
+        onCleanup = {
+            preCropTempFile?.delete()
+            preCropTempFile = null
+        },
+        aspectRatio = PROFILE_CARD_ASPECT to 1f,
+        freeStyleCropEnabled = false,
+    )
+
+    val launchProfileImagePicker = rememberGalleryImagePicker { uri ->
+        if (uri == null) return@rememberGalleryImagePicker
+        val tempFile = File(
+            context.appTempFolder,
+            "profile_bg_pick_${System.currentTimeMillis()}.jpg"
+        )
+        runCatching {
+            val converted = ImageUtils.isHeifImage(context, uri) &&
+                ImageUtils.convertHeifToJpeg(context, uri, tempFile)
+            if (!converted) {
+                val input = context.contentResolver.openInputStream(uri)
+                    ?: error("无法读取所选图片")
+                input.use { stream ->
+                    tempFile.outputStream().use { output -> stream.copyTo(output) }
+                }
+            }
+            preCropTempFile?.delete()
+            preCropTempFile = tempFile
+            launchProfileImageCrop(tempFile.toUri())
+        }.onFailure {
+            tempFile.delete()
+            launchProfileImageCrop(uri)
+        }
+    }
+
     val activity = context as ComponentActivity
     val drawerVm: ChatDrawerVM = koinViewModel(viewModelStoreOwner = activity)
 
@@ -201,16 +257,35 @@ fun ChatDrawerContent(
                 onClick = { navController.navigate(Screen.Backup) },
             )
 
-            // 资料卡：整卡点进绘制工坊。这里和工坊的实时预览用的是同一件组件。
-            DrawerProfilePreview(
+            // 头像卡片：盘子垫在下面，助手和用户两个头像并排坐在盘子上
+            DrawerProfileCard(
                 assistantName = settings.getCurrentAssistant().name.ifBlank { "Koun" },
                 assistantAvatar = settings.getCurrentAssistant().avatar,
                 userName = settings.displaySetting.userNickname.ifBlank { stringResource(R.string.user_default_name) },
                 userAvatar = settings.displaySetting.userAvatar,
+                onUpdateUserAvatar = { newAvatar ->
+                    vm.updateSettings(
+                        settings.copy(
+                            displaySetting = settings.displaySetting.copy(
+                                userAvatar = newAvatar
+                            )
+                        )
+                    )
+                },
+                onEditNickname = { nicknameEditState.open(settings.displaySetting.userNickname) },
+                // 编辑助手改到助手头像上（洛卡 2026-12-12：删掉下面那个旧快捷入口）
+                onEditAssistant = {
+                    navController.navigate(
+                        Screen.AssistantDetail(id = settings.getCurrentAssistant().id.toString())
+                    )
+                },
                 anniversaryDate = settings.anniversaryDate,
                 onAnniversarySet = { date -> vm.updateSettings(settings.copy(anniversaryDate = date)) },
-                appearance = settings.displaySetting.effectiveDrawerAppearance(),
-                onClick = { navController.navigate(Screen.DrawerAppearance) },
+                profileImage = settings.displaySetting.drawerProfileImage,
+                onPickProfileImage = {
+                    launchProfileImagePicker()
+                },
+                showUserAvatarEditBadge = false,
             )
 
             DrawerActions(navController = navController)
