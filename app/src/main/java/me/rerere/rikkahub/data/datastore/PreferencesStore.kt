@@ -165,6 +165,8 @@ class SettingsStore(
         val TOOL_LOADING_POLICY = stringPreferencesKey("tool_loading_policy")
         // 语音块渲染开关
         val ENABLE_VOICE_BLOCK = booleanPreferencesKey("enable_voice_block")
+        // 挂念系统总开关（关闭后不注入、不唤醒）
+        val INTENT_ENABLED = booleanPreferencesKey("persistent_intents_enabled")
     }
 
     private val dataStore = context.settingsStore
@@ -263,6 +265,7 @@ class SettingsStore(
                     ?.let { name -> ToolLoadingPolicy.entries.firstOrNull { it.name == name } }
                     ?: ToolLoadingPolicy.AUTO,
                 enableVoiceBlock = preferences[ENABLE_VOICE_BLOCK] != false,
+                intentEnabled = preferences[INTENT_ENABLED] != false,
             )
         }
         .map {
@@ -432,6 +435,7 @@ class SettingsStore(
             preferences[ANNIVERSARY_DATE] = settings.anniversaryDate
             preferences[TOOL_LOADING_POLICY] = settings.toolLoadingPolicy.name
             preferences[ENABLE_VOICE_BLOCK] = settings.enableVoiceBlock
+            preferences[INTENT_ENABLED] = settings.intentEnabled
         }
     }
 
@@ -581,6 +585,8 @@ data class Settings(
     val launchCount: Int = 0,
     val sponsorAlertDismissedAt: Int = 0,
     val enableVoiceBlock: Boolean = true,
+    /** 挂念系统总开关：关闭后完全不注入、不唤醒。 */
+    val intentEnabled: Boolean = true,
 ) {
     companion object {
         // 构造一个用于初始化的settings, 但它不能用于保存，防止使用初始值存储

@@ -19,6 +19,8 @@ import me.rerere.rikkahub.RouteActivity
 import me.rerere.rikkahub.data.ai.transformers.StickerListTransformer
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.getCurrentAssistant
+import me.rerere.rikkahub.data.intent.DueIntent
+import me.rerere.rikkahub.data.intent.PersistentIntentEngine
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.model.toMessageNode
@@ -49,6 +51,7 @@ class ProactiveMessageWorker(
     private val settingsStore: SettingsStore by inject()
     private val conversationRepository: ConversationRepository by inject()
     private val chatService: ChatService by inject()
+    private val intentEngine: PersistentIntentEngine by inject()
 
     private data class TimedMessage(val message: UIMessage, val at: Long, val role: MessageRole)
 
@@ -224,6 +227,15 @@ class ProactiveMessageWorker(
         }
 
         val assistant = currentAssistant
+        // 到期挂念与普通主动消息共用这一条后台入口；总开关关闭时完全不轮询、不消费唤醒。
+        val dueIntents: List<DueIntent> = if (settings.intentEnabled) {
+            intentEngine.pollDueWakeups(sessionId = assistant.id.toString(), at = now)
+        } else {
+            emptyList()
+        }
+        if (dueIntents.isNotEmpty()) {
+            Log.d(TAG, "Persistent intents due: count=${dueIntents.size}")
+        }
         val candidates = conversationRepository.getRecentConversations(assistant.id, limit = 20)
         val conversation = candidates.maxByOrNull { it.updateAt }
         val timed = conversation?.currentMessages.orEmpty()
@@ -282,7 +294,18 @@ class ProactiveMessageWorker(
 
         var state = store.load()
         state = ProactiveScheduler.resetUnansweredIfReplied(state, lastUserMessageAt)
-        val plan = if (force) {
+        val intentSlot = dueIntents.takeIf { it.isNotEmpty() }
+            ?.joinToString(",", prefix = "intent:") { it.wakeup.id }
+        val plan = if (intentSlot != null) {
+            ProactivePlan(
+                due = true,
+                mode = ProactiveMode.FREE,
+                dueAt = now,
+                slot = intentSlot,
+                reason = "persistent_intent_due",
+                unanswered = state.unanswered,
+            )
+        } else if (force) {
             ProactivePlan(
                 due = true,
                 mode = ProactiveMode.FREE,
@@ -419,8 +442,17 @@ class ProactiveMessageWorker(
         val history = freshTimed.takeLast(12)
         val maxTokens = prefs.getInt("proactive_max_tokens", 800).coerceAtLeast(16)
         // 与正常聊天保持一致：把当前助手绑定的表情包白名单一起注入，避免主动消息凭空编造表情包。
+        val wakeupIntentContext = intentEngine.buildWakeupPrompt(dueIntents)
+        if (wakeupIntentContext.isNotBlank()) {
+            Log.d(
+                TAG,
+                "Injecting <persistent_intents> into proactive SYSTEM " +
+                    "(due=${dueIntents.size}, ${wakeupIntentContext.length} chars)"
+            )
+        }
         val systemPrompt = buildSystemPrompt(assistant, maxTokens) +
-            (StickerListTransformer.buildStickerListInjection(settings, assistant) ?: "")
+            (StickerListTransformer.buildStickerListInjection(settings, assistant) ?: "") +
+            if (wakeupIntentContext.isBlank()) "" else "\n\n$wakeupIntentContext"
         val silenceContext = ProactiveMessageLogic.buildSilenceContext(now, idleMinutes)
         val historyItems = history.map { item ->
             val role = when (item.role) {

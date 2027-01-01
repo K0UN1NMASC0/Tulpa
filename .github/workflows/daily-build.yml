@@ -124,7 +124,8 @@ jobs:
             --tests "me.rerere.rikkahub.ui.pages.chat.ConversationListPlaceholderTest" \
             --tests "me.rerere.rikkahub.data.repository.MessageNodePageLoaderTest" \
             --tests "me.rerere.rikkahub.data.model.BubblePresetTest" \
-            --tests "me.rerere.rikkahub.data.model.DrawerAppearanceTest"
+            --tests "me.rerere.rikkahub.data.model.DrawerAppearanceTest" \
+            --tests "me.rerere.rikkahub.data.intent.PersistentIntentEngineTest"
           ./gradlew :ai:testDebugUnitTest --no-configuration-cache \
             --tests "me.rerere.ai.provider.providers.ClaudeProviderPromptCacheTest"
 

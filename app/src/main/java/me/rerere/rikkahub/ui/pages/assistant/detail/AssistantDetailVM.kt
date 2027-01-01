@@ -16,6 +16,8 @@ import kotlinx.coroutines.launch
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.db.entity.WorkspaceEntity
+import me.rerere.rikkahub.data.db.entity.IntentEntity
+import me.rerere.rikkahub.data.intent.PersistentIntentEngine
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.data.files.SkillManager
 import me.rerere.rikkahub.data.files.SkillMetadata
@@ -36,6 +38,7 @@ class AssistantDetailVM(
     private val filesManager: FilesManager,
     private val skillManager: SkillManager,
     private val workspaceRepository: WorkspaceRepository,
+    private val intentEngine: PersistentIntentEngine,
 ) : ViewModel() {
     private val assistantId = Uuid.parse(id)
 
@@ -77,6 +80,17 @@ class AssistantDetailVM(
         .stateIn(
             scope = viewModelScope, started = SharingStarted.Eagerly, initialValue = emptyList()
         )
+
+    /** 当前助手可见的挂念（自己的私人挂念 + 所有 shared 挂念），只读展示。 */
+    val intents: StateFlow<List<IntentEntity>> = intentEngine
+        .observeVisibleIntents(assistantId.toString())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    fun setIntentEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsStore.update { it.copy(intentEnabled = enabled) }
+        }
+    }
 
     val providers = settingsStore
         .settingsFlow

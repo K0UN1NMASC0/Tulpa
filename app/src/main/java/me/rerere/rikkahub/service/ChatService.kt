@@ -60,6 +60,7 @@ import me.rerere.rikkahub.data.ai.transformers.Base64ImageToLocalFileTransformer
 import me.rerere.rikkahub.data.ai.transformers.DocumentAsPromptTransformer
 import me.rerere.rikkahub.data.ai.transformers.OcrTransformer
 import me.rerere.rikkahub.data.ai.transformers.OmbreBrainTransformer
+import me.rerere.rikkahub.data.ai.transformers.PersistentIntentTransformer
 import me.rerere.rikkahub.data.ai.transformers.WeatherContextTransformer
 import me.rerere.rikkahub.data.ai.transformers.TimestampInjectionTransformer
 import me.rerere.rikkahub.data.ai.transformers.StickerListTransformer
@@ -90,9 +91,12 @@ import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.data.repository.FolderRepository
 import me.rerere.rikkahub.data.repository.MemoryRepository
 import me.rerere.rikkahub.data.repository.WorkspaceRepository
+import me.rerere.rikkahub.data.ai.tools.buildIntentTools
+import me.rerere.rikkahub.data.intent.PersistentIntentEngine
 import me.rerere.rikkahub.web.BadRequestException
 import me.rerere.rikkahub.web.NotFoundException
 import me.rerere.rikkahub.utils.ConversationMemory
+import me.rerere.rikkahub.utils.JsonInstant
 import me.rerere.rikkahub.utils.applyPlaceholders
 import me.rerere.workspace.WorkspaceShellStatus
 import java.time.Instant
@@ -173,6 +177,7 @@ class ChatService(
     private val skillManager: SkillManager,
     private val workspaceRepository: WorkspaceRepository,
     private val folderRepository: FolderRepository,
+    private val intentEngine: PersistentIntentEngine,
 ) {
     // workspace 系统提示注入 (依赖 workspaceRepository, 故在类内构造)
     private val workspaceReminderTransformer = WorkspaceReminderTransformer(workspaceRepository)
@@ -588,6 +593,7 @@ class ChatService(
                     add(templateTransformer)
                     add(workspaceReminderTransformer)
                     add(OmbreBrainTransformer(mcpManager))
+                    add(PersistentIntentTransformer(intentEngine))
                     add(WeatherContextTransformer(context))
                     add(TimestampInjectionTransformer)
                     add(StickerListTransformer)
@@ -598,6 +604,9 @@ class ChatService(
                         addAll(createSearchTools(settings))
                     }
                     addAll(localTools.getTools(assistant.localTools))
+                    if (settings.intentEnabled) {
+                        addAll(buildIntentTools(intentEngine, assistant.id.toString(), JsonInstant))
+                    }
                     if (assistant.enableRecentChatsReference) {
                         addAll(createConversationTools(conversationRepo, assistant.id))
                     }
