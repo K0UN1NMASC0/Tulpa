@@ -117,6 +117,9 @@ import me.rerere.rikkahub.ui.pages.setting.SettingPreferencesBeautifyPage
 import me.rerere.rikkahub.ui.pages.setting.SettingThemePage
 import me.rerere.rikkahub.ui.pages.setting.SettingDonatePage
 import me.rerere.rikkahub.ui.pages.setting.SettingFilesPage
+import me.rerere.rikkahub.ui.pages.setting.ChatRecordManagerPage
+import me.rerere.rikkahub.ui.pages.setting.ChatRecordAssistantPage
+import me.rerere.rikkahub.ui.pages.setting.ChatRecordViewerPage
 import me.rerere.rikkahub.ui.pages.setting.SettingMcpPage
 import me.rerere.rikkahub.ui.pages.setting.SettingModelPage
 import me.rerere.rikkahub.ui.pages.setting.SettingPage
@@ -492,6 +495,18 @@ class RouteActivity : ComponentActivity() {
                                 SettingFilesPage()
                             }
 
+                            entry<Screen.ChatRecordManager> {
+                                ChatRecordManagerPage()
+                            }
+
+                            entry<Screen.ChatRecordAssistant> { key ->
+                                ChatRecordAssistantPage(assistantId = key.assistantId)
+                            }
+
+                            entry<Screen.ChatRecordViewer> { key ->
+                                ChatRecordViewerPage(conversationId = key.conversationId)
+                            }
+
                             entry<Screen.SettingWeb> {
                                 SettingWebPage()
                             }
@@ -736,6 +751,15 @@ sealed interface Screen : NavKey {
 
     @Serializable
     data object SettingFiles : Screen
+
+    @Serializable
+    data object ChatRecordManager : Screen
+
+    @Serializable
+    data class ChatRecordAssistant(val assistantId: String) : Screen
+
+    @Serializable
+    data class ChatRecordViewer(val conversationId: String) : Screen
 
     @Serializable
     data object SettingWeb : Screen

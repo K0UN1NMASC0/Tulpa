@@ -31,11 +31,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -56,7 +57,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -90,11 +90,16 @@ import me.rerere.rikkahub.ui.components.ai.TablerIcons
 import me.rerere.rikkahub.ui.components.message.ChatMessageAssistantAvatar
 import me.rerere.rikkahub.ui.components.message.ChatMessageUserAvatar
 import me.rerere.rikkahub.ui.components.message.EditableBubbleStickerFrame
+import me.rerere.rikkahub.ui.components.message.RenderAiTextSegment
+import me.rerere.rikkahub.ui.components.message.UserMessageTextBubble
 import me.rerere.rikkahub.ui.components.ui.rememberGalleryImagePicker
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.pages.chat.AssistantBackground
+import me.rerere.rikkahub.ui.theme.LocalChatFontFamily
+import me.rerere.rikkahub.ui.theme.rememberChatFontFamily
 import me.rerere.rikkahub.utils.BubbleStickerStorage
 import me.rerere.rikkahub.utils.StickerImportResult
+import me.rerere.rikkahub.utils.toMessageTimeString
 import java.util.UUID
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -150,7 +155,7 @@ internal fun BubbleDesignerSection(
     var editingTarget by remember { mutableStateOf<BubbleColorTarget?>(null) }
     var showSaveDialog by remember { mutableStateOf(false) }
     var selectedSide by remember { mutableStateOf<BubbleSide?>(null) }
-    var previewOnWallpaper by remember { mutableStateOf(false) }
+    var previewOnWallpaper by remember { mutableStateOf(true) }
     var pendingImportSide by remember { mutableStateOf<BubbleSide?>(null) }
     val toaster = LocalToaster.current
     val context = LocalContext.current
@@ -261,7 +266,7 @@ internal fun BubbleDesignerSection(
                 onToggleBackground = { if (hasChatWallpaper) previewOnWallpaper = !previewOnWallpaper },
             )
             Text(
-                text = "点预览里的贴纸可拖动；选中后用滑块调大小。",
+                text = "点预览空白处切换壁纸 / 纯白；点贴纸可拖动，选中后用滑块调大小。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -481,8 +486,9 @@ internal fun BubbleDesignerSection(
 }
 
 /**
- * 预览按 ChatMessage 的气泡绘制规则画两个示例气泡，共用同一份颜色、透明度、圆角、
- * 独立边框和可交互小贴纸。默认纯白，也可以一键看当前聊天壁纸上的效果。
+ * 预览直接复用聊天页的渲染组件（AI 文本气泡、用户文本气泡、头像、字体缩放、时间行），
+ * 并使用同一份颜色、透明度、圆角、独立边框和贴纸配置，尽量与真实聊天保持一致。
+ * 默认显示当前聊天壁纸；点击预览区空白处可在「聊天壁纸」和「纯白」之间切换。
  */
 @Composable
 private fun BubbleLivePreview(
@@ -500,6 +506,13 @@ private fun BubbleLivePreview(
     val colors = MaterialTheme.colorScheme
     val opacity = displaySetting.bubbleOpacity.coerceIn(0f, 1f)
     val scale = displaySetting.fontSizeRatio.coerceIn(0.8f, 1.4f)
+    // 与 ChatMessage 相同的字体来源与字号/行高缩放公式。
+    val chatFontFamily = LocalChatFontFamily.current ?: rememberChatFontFamily(displaySetting)
+    val bubbleTextStyle = LocalTextStyle.current.copy(
+        fontSize = LocalTextStyle.current.fontSize * scale,
+        lineHeight = LocalTextStyle.current.lineHeight * scale,
+        fontFamily = chatFontFamily,
+    )
     val userBubbleColor = if (config.enabled) {
         Color(config.userBubbleColor.toInt()).copy(alpha = opacity)
     } else {
@@ -510,36 +523,39 @@ private fun BubbleLivePreview(
     } else {
         colors.surfaceContainerHigh.copy(alpha = opacity)
     }
-    val userTextColor = if (config.enabled) Color(config.userTextColor.toInt()) else colors.onSurface
-    val aiTextColor = if (config.enabled) Color(config.aiTextColor.toInt()) else colors.onSurface
-    val translationColor = aiTextColor.copy(alpha = 0.78f)
+    val userTextStyle = if (config.enabled) {
+        bubbleTextStyle.copy(color = Color(config.userTextColor.toInt()))
+    } else {
+        bubbleTextStyle
+    }
+    val aiTextStyle = if (config.enabled) {
+        bubbleTextStyle.copy(color = Color(config.aiTextColor.toInt()))
+    } else {
+        bubbleTextStyle
+    }
+    val resolvedAiTextColor = if (aiTextStyle.color != Color.Unspecified) {
+        aiTextStyle.color
+    } else {
+        colors.onSurface
+    }
+    val translationColor = resolvedAiTextColor.copy(alpha = 0.78f)
     val userBorderColor = config.effectiveUserBorderColor
     val aiBorderColor = config.effectiveAiBorderColor
-    val userBorder = if (config.enabled && userBorderColor != 0L) {
+    val userBubbleBorder = if (config.enabled && userBorderColor != 0L) {
         BorderStroke(1.dp, Color(userBorderColor.toInt()))
     } else {
         null
     }
-    val aiBorder = if (config.enabled && aiBorderColor != 0L) {
+    val aiBubbleBorder = if (config.enabled && aiBorderColor != 0L) {
         BorderStroke(1.dp, Color(aiBorderColor.toInt()))
     } else {
         null
     }
-    val shape = RoundedCornerShape(
+    val bubbleShape = RoundedCornerShape(
         (if (config.enabled) config.cornerRadius.coerceIn(0, 28) else 16).dp
     )
     val userSticker = if (config.enabled) config.effectiveUserSticker else BubbleStickerConfig.HIDDEN
     val aiSticker = if (config.enabled) config.effectiveAiSticker else BubbleStickerConfig.HIDDEN
-    val bodyStyle = TextStyle(
-        fontSize = (15f * scale).sp,
-        lineHeight = (23f * scale).sp,
-        color = aiTextColor,
-    )
-    val translationStyle = TextStyle(
-        fontSize = (13.5f * scale).sp,
-        lineHeight = (20f * scale).sp,
-        color = translationColor,
-    )
     val aiSample = "おかえりなさい。今日はどんな一日だった？"
     val translationSample = "欢迎回来。今天过得怎么样？"
     val userSample = "我回来了。今天的风很舒服。"
@@ -551,16 +567,26 @@ private fun BubbleLivePreview(
     val userPreviewMessage = remember(userSample) {
         UIMessage(role = MessageRole.USER, parts = listOf(UIMessagePart.Text(userSample)))
     }
+    val previewTimeText = remember { java.time.LocalDateTime.now().toMessageTimeString() }
     val previewShape = RoundedCornerShape(22.dp)
     val showWallpaper = useChatWallpaper && hasChatWallpaper
     val previewChipText = Color(0xFF7D5967)
     val previewChipBackground = Color(0xF2FFF8FA)
 
-    Box(modifier = modifier.fillMaxWidth()) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(previewShape)
+            .pointerInput(Unit) {
+                detectTapGestures {
+                    onSelectSide(null)
+                    onToggleBackground()
+                }
+            },
+    ) {
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .clip(previewShape)
                 .background(Color.White),
         ) {
             if (showWallpaper) {
@@ -610,97 +636,117 @@ private fun BubbleLivePreview(
                 }
             }
 
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(8.dp))
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .pointerInput(Unit) {
-                        detectTapGestures { onSelectSide(null) }
-                    },
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
+            // 消息区排布与 ChatList/ChatMessage 相同：4dp 间距、头像行 + 气泡 + 可选时间行。
+            ProvideTextStyle(bubbleTextStyle) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        horizontalAlignment = Alignment.Start,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        ChatMessageAssistantAvatar(
-                            message = aiPreviewMessage,
-                            loading = false,
-                            model = previewModel,
-                            assistant = previewAssistant,
-                            modifier = Modifier.weight(1f),
-                        )
-                        ChatMessageUserAvatar(
-                            message = aiPreviewMessage,
-                            avatar = displaySetting.userAvatar,
-                            nickname = displaySetting.userNickname,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    EditableBubbleStickerFrame(
-                        side = BubbleSide.AI,
-                        sticker = aiSticker,
-                        selected = selectedSide == BubbleSide.AI,
-                        onSelect = { onSelectSide(it) },
-                        onChange = onStickerChange,
-                    ) {
-                        Surface(
-                            shape = shape,
-                            color = aiBubbleColor,
-                            border = aiBorder,
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                         ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ChatMessageAssistantAvatar(
+                                message = aiPreviewMessage,
+                                loading = false,
+                                model = previewModel,
+                                assistant = previewAssistant,
+                                modifier = Modifier.weight(1f),
+                            )
+                            ChatMessageUserAvatar(
+                                message = aiPreviewMessage,
+                                avatar = displaySetting.userAvatar,
+                                nickname = displaySetting.userNickname,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        EditableBubbleStickerFrame(
+                            side = BubbleSide.AI,
+                            sticker = aiSticker,
+                            selected = selectedSide == BubbleSide.AI,
+                            onSelect = { onSelectSide(it) },
+                            onChange = onStickerChange,
+                        ) {
+                            // 点气泡本身不切换背景；只有气泡外的空白处才交给外层 detectTapGestures。
+                            Box(
+                                modifier = Modifier.pointerInput(Unit) {
+                                    detectTapGestures { }
+                                },
                             ) {
-                                Text(text = aiSample, style = bodyStyle)
-                                HorizontalDivider(
-                                    color = translationColor.copy(alpha = 0.28f),
-                                    thickness = 1.dp,
+                                RenderAiTextSegment(
+                                    text = aiSample,
+                                    sticker = BubbleStickerConfig.HIDDEN,
+                                    bubbleShape = bubbleShape,
+                                    bubbleColor = aiBubbleColor,
+                                    bubbleBorder = aiBubbleBorder,
+                                    textStyle = aiTextStyle,
+                                    assistant = previewAssistant,
+                                    quickMessages = settings.quickMessages,
+                                    handleClickCitation = {},
+                                    translation = translationSample,
+                                    translationColor = translationColor,
+                                    loading = false,
                                 )
-                                Text(text = translationSample, style = translationStyle)
                             }
+                        }
+                        if (displaySetting.showDateTimeInMessage) {
+                            BubblePreviewTime(text = previewTimeText)
                         }
                     }
 
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        ChatMessageAssistantAvatar(
-                            message = userPreviewMessage,
-                            loading = false,
-                            model = previewModel,
-                            assistant = previewAssistant,
-                            modifier = Modifier.weight(1f),
-                        )
-                        ChatMessageUserAvatar(
-                            message = userPreviewMessage,
-                            avatar = displaySetting.userAvatar,
-                            nickname = displaySetting.userNickname,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    EditableBubbleStickerFrame(
-                        side = BubbleSide.USER,
-                        sticker = userSticker,
-                        selected = selectedSide == BubbleSide.USER,
-                        onSelect = { onSelectSide(it) },
-                        onChange = onStickerChange,
-                    ) {
-                        Surface(
-                            shape = shape,
-                            color = userBubbleColor,
-                            border = userBorder,
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                         ) {
-                            Text(
-                                text = userSample,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                style = bodyStyle.copy(color = userTextColor),
+                            ChatMessageAssistantAvatar(
+                                message = userPreviewMessage,
+                                loading = false,
+                                model = previewModel,
+                                assistant = previewAssistant,
+                                modifier = Modifier.weight(1f),
                             )
+                            ChatMessageUserAvatar(
+                                message = userPreviewMessage,
+                                avatar = displaySetting.userAvatar,
+                                nickname = displaySetting.userNickname,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        EditableBubbleStickerFrame(
+                            side = BubbleSide.USER,
+                            sticker = userSticker,
+                            selected = selectedSide == BubbleSide.USER,
+                            onSelect = { onSelectSide(it) },
+                            onChange = onStickerChange,
+                        ) {
+                            UserMessageTextBubble(
+                                text = userSample,
+                                assistant = previewAssistant,
+                                quickMessages = settings.quickMessages,
+                                sticker = BubbleStickerConfig.HIDDEN,
+                                bubbleShape = bubbleShape,
+                                bubbleColor = userBubbleColor,
+                                bubbleBorder = userBubbleBorder,
+                                textStyle = userTextStyle,
+                                handleClickCitation = {},
+                            )
+                        }
+                        if (displaySetting.showDateTimeInMessage) {
+                            BubblePreviewTime(text = previewTimeText)
                         }
                     }
                 }
@@ -709,6 +755,23 @@ private fun BubbleLivePreview(
     }
 }
 
+@Composable
+private fun BubblePreviewTime(text: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(end = 6.dp, start = 6.dp),
+        horizontalArrangement = Arrangement.End,
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+            maxLines = 1,
+        )
+    }
+}
 @Composable
 private fun BubbleStickerEditor(
     sticker: BubbleStickerConfig,

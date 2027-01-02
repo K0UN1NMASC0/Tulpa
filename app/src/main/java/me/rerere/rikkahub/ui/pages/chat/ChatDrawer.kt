@@ -288,16 +288,14 @@ fun ChatDrawerContent(
                 showUserAvatarEditBadge = false,
             )
 
-            DrawerActions(navController = navController)
-
-            FolderBar(
+            DrawerTopRow(
+                navController = navController,
                 folders = folders,
                 selectedFolderId = selectedFolderId,
-                onSelect = { drawerVm.selectFolder(it) },
-                onCreate = { showCreateFolderDialog = true },
-                onRename = { folderToRename = it },
-                onDelete = { folderToDelete = it },
-                onHome = { navController.navigate(Screen.Home) },
+                onSelectFolder = { drawerVm.selectFolder(it) },
+                onCreateFolder = { showCreateFolderDialog = true },
+                onRenameFolder = { folderToRename = it },
+                onDeleteFolder = { folderToDelete = it },
             )
 
             ConversationList(
@@ -677,63 +675,6 @@ fun ChatDrawerContent(
 }
 
 @Composable
-private fun DrawerActions(navController: Navigator) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { navController.navigate(Screen.MessageSearch) }
-                    .padding(start = 8.dp, end = 44.dp, top = 10.dp, bottom = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Icon(
-                    imageVector = HugeIcons.Search01,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = stringResource(R.string.chat_page_search_chats),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-
-            // 历史记录入口收进搜索栏右侧，省出原来的一整行
-            Surface(
-                onClick = { navController.navigate(Screen.History) },
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 4.dp)
-                    .size(32.dp),
-                shape = CircleShape,
-                color = Color.Transparent,
-            ) {
-                Box(
-                    modifier = Modifier.size(32.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = HugeIcons.TransactionHistory,
-                        contentDescription = stringResource(R.string.chat_page_history),
-                        modifier = Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun DrawerAction(
     modifier: Modifier = Modifier,
     icon: @Composable () -> Unit,
@@ -764,73 +705,115 @@ private fun DrawerAction(
 }
 
 @Composable
-private fun FolderBar(
+private fun DrawerRoundIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.size(36.dp),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    }
+}
+
+/**
+ * 侧栏顶部只占一行：搜索按钮（原来的「搜索聊天」文本框）、文件夹胶囊（聊天 / 自定义 / 新建）
+ * 和右侧的聊天历史按钮。文件夹多时只让中间的胶囊区横向滚动，不会把历史按钮挤掉。
+ */
+@Composable
+private fun DrawerTopRow(
+    navController: Navigator,
     folders: List<Folder>,
     selectedFolderId: Uuid?,
-    onSelect: (Uuid?) -> Unit,
-    onCreate: () -> Unit,
-    onRename: (Folder) -> Unit,
-    onDelete: (Folder) -> Unit,
-    onHome: () -> Unit,
+    onSelectFolder: (Uuid?) -> Unit,
+    onCreateFolder: () -> Unit,
+    onRenameFolder: (Folder) -> Unit,
+    onDeleteFolder: (Folder) -> Unit,
 ) {
-    LazyRow(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        item {
-            FolderChip(
-                label = stringResource(R.string.chat_page_folder_default),
-                selected = selectedFolderId == null,
-                onClick = { onSelect(null) },
-                onLongClick = {},
-            )
-        }
-        items(folders) { folder ->
-            var menuExpanded by remember { mutableStateOf(false) }
-            Box {
+        DrawerRoundIconButton(
+            icon = HugeIcons.Search01,
+            contentDescription = stringResource(R.string.chat_page_search_chats),
+            onClick = { navController.navigate(Screen.MessageSearch) },
+        )
+        LazyRow(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            item {
                 FolderChip(
-                    label = folder.name,
-                    icon = HugeIcons.Folder01,
-                    selected = selectedFolderId == folder.id,
-                    onClick = { onSelect(folder.id) },
-                    onLongClick = { menuExpanded = true },
+                    label = stringResource(R.string.chat_page_folder_default),
+                    selected = selectedFolderId == null,
+                    onClick = { onSelectFolder(null) },
+                    onLongClick = {},
                 )
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
-                ) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.chat_page_rename)) },
-                        leadingIcon = { Icon(HugeIcons.PencilEdit01, null) },
-                        onClick = {
-                            onRename(folder)
-                            menuExpanded = false
-                        }
+            }
+            items(folders) { folder ->
+                var menuExpanded by remember { mutableStateOf(false) }
+                Box {
+                    FolderChip(
+                        label = folder.name,
+                        icon = HugeIcons.Folder01,
+                        selected = selectedFolderId == folder.id,
+                        onClick = { onSelectFolder(folder.id) },
+                        onLongClick = { menuExpanded = true },
                     )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.chat_page_delete)) },
-                        leadingIcon = { Icon(HugeIcons.Delete01, null) },
-                        onClick = {
-                            onDelete(folder)
-                            menuExpanded = false
-                        }
-                    )
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.chat_page_rename)) },
+                            leadingIcon = { Icon(HugeIcons.PencilEdit01, null) },
+                            onClick = {
+                                onRenameFolder(folder)
+                                menuExpanded = false
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.chat_page_delete)) },
+                            leadingIcon = { Icon(HugeIcons.Delete01, null) },
+                            onClick = {
+                                onDeleteFolder(folder)
+                                menuExpanded = false
+                            }
+                        )
+                    }
                 }
             }
+            item {
+                FolderChip(
+                    label = stringResource(R.string.chat_page_folder_add),
+                    icon = HugeIcons.FolderAdd,
+                    selected = false,
+                    onClick = onCreateFolder,
+                    onLongClick = {},
+                )
+            }
         }
-        item {
-            FolderChip(
-                label = stringResource(R.string.chat_page_folder_add),
-                icon = HugeIcons.FolderAdd,
-                selected = false,
-                onClick = onCreate,
-                onLongClick = {},
-            )
-        }
-        // 主页入口已移除
+        DrawerRoundIconButton(
+            icon = HugeIcons.TransactionHistory,
+            contentDescription = stringResource(R.string.chat_page_history),
+            onClick = { navController.navigate(Screen.History) },
+        )
     }
 }
 
@@ -857,16 +840,16 @@ private fun FolderChip(
             )
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             if (icon != null) {
-                Icon(icon, null, modifier = Modifier.size(14.dp))
+                Icon(icon, null, modifier = Modifier.size(13.dp))
             }
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

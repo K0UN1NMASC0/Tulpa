@@ -129,7 +129,8 @@ internal fun BubbleStickerFrame(
 
 /**
  * 编辑器里可交互的预览贴纸：点选、单指拖动位置。大小用旁边滑杆调整。
- * 点空白处取消选择由外层的预览区域处理。外层额外留白，溢出的贴纸也能点到。
+ * 点空白处取消选择由外层的预览区域处理。左右留白对齐聊天页的气泡边距（原为 44dp 的编辑器留白，
+ * 会把预览气泡压得很窄），贴纸溢出的部分也能点到。
  */
 @Composable
 internal fun EditableBubbleStickerFrame(
@@ -152,7 +153,7 @@ internal fun EditableBubbleStickerFrame(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 44.dp, vertical = 44.dp),
+            .padding(horizontal = 12.dp),
     ) {
         Box(
             modifier = Modifier

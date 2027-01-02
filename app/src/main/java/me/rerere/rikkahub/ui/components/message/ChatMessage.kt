@@ -161,6 +161,7 @@ fun ChatMessage(
     onClearTranslation: (UIMessage) -> Unit = {},
     onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
     onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
+    readOnly: Boolean = false,
 ) {
     val message = node.messages[node.selectIndex]
     val settings = LocalSettings.current.displaySetting
@@ -185,17 +186,19 @@ fun ChatMessage(
         modifier = modifier
             .fillMaxWidth()
             .onGloballyPositioned { chatCoordinates = it }
-            .pointerInput(message) {
+            .pointerInput(message, readOnly) {
                 detectTapGestures(onLongPress = { pressOffset ->
-                    showActionsMenu = true
-                    // 长按落在哪个气泡上，就只让那一个气泡回弹
-                    val rootPoint = chatCoordinates?.localToRoot(pressOffset)
-                    val hitKey = rootPoint?.let { point ->
-                        bubbleBounds.entries.lastOrNull { it.value.contains(point) }?.key
-                    }
-                    if (hitKey != null) {
-                        bounceNonce += 1
-                        bubbleBounce = BubbleBounce(hitKey, bounceNonce)
+                    if (!readOnly) {
+                        showActionsMenu = true
+                        // 长按落在哪个气泡上，就只让那一个气泡回弹
+                        val rootPoint = chatCoordinates?.localToRoot(pressOffset)
+                        val hitKey = rootPoint?.let { point ->
+                            bubbleBounds.entries.lastOrNull { it.value.contains(point) }?.key
+                        }
+                        if (hitKey != null) {
+                            bounceNonce += 1
+                            bubbleBounce = BubbleBounce(hitKey, bounceNonce)
+                        }
                     }
                 })
             },
@@ -238,10 +241,10 @@ fun ChatMessage(
                     .toEpochMilliseconds(),
                 // 翻译分离模式：译文跟随气泡一起渲染（微信语音转文字那种「原文+译文」排版）
                 translationText = message.translation,
-                onToolApproval = onToolApproval,
-                onToolAnswer = onToolAnswer,
-                onUserMessageClick = if (message.role == MessageRole.USER) onEdit else null,
-                onLongPressMessage = { showActionsMenu = true },
+                onToolApproval = if (readOnly) null else onToolApproval,
+                onToolAnswer = if (readOnly) null else onToolAnswer,
+                onUserMessageClick = if (message.role == MessageRole.USER && !readOnly) onEdit else null,
+                onLongPressMessage = if (readOnly) null else ({ showActionsMenu = true }),
                 bubbleBounce = bubbleBounce,
                 onBubbleBoundsChanged = { bubbleKey, bounds -> bubbleBounds[bubbleKey] = bounds },
                 onBubbleDisposed = { bubbleKey -> bubbleBounds.remove(bubbleKey) },
@@ -279,7 +282,7 @@ fun ChatMessage(
         }
 
         DropdownMenu(
-            expanded = showActions && showActionsMenu,
+            expanded = !readOnly && showActions && showActionsMenu,
             onDismissRequest = { showActionsMenu = false },
             shape = RoundedCornerShape(20.dp),
         ) {
@@ -527,54 +530,25 @@ private fun MessagePartsBlock(
                         }
                         val textContent = @Composable {
                             if (role == MessageRole.USER) {
-                                val blocks = remember(part.text) { StickerTags.blocks(part.text) }
                                 BubbleJelly(
                                     bubbleKey = block.index * 1000,
                                     bounce = bubbleBounce,
                                     onBoundsChanged = onBubbleBoundsChanged,
                                     onDisposed = onBubbleDisposed,
                                 ) {
-                                    BubbleStickerFrame(
+                                    UserMessageTextBubble(
+                                        text = part.text,
+                                        assistant = assistant,
+                                        quickMessages = settings.quickMessages,
                                         sticker = userSticker,
-                                        side = BubbleSide.USER,
-                                    ) {
-                                    Surface(
-                                        modifier = Modifier
-                                            .animateContentSize()
-                                            .combinedClickable(
-                                                onClick = { onUserMessageClick?.invoke() },
-                                                onLongClick = { onLongPressMessage?.invoke() },
-                                            ),
-                                        shape = userBubbleShape,
-                                        color = userBubbleColor,
-                                        border = userBubbleBorder,
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(8.dp),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            blocks.forEach { block ->
-                                                when (block) {
-                                                    is StickerContentBlock.Text -> MarkdownBlock(
-                                                        content = block.text.replaceRegexes(
-                                                            assistant = assistant,
-                                                            scope = AssistantAffectScope.USER,
-                                                            visual = true,
-                                                        ),
-                                                        style = userTextStyle,
-                                                        onClickCitation = handleClickCitation,
-                                                    )
-
-                                                    is StickerContentBlock.Stickers -> StickerRunRow(
-                                                        refs = block.refs,
-                                                        quickMessages = settings.quickMessages,
-                                                        imageSize = 100.dp,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                    }
+                                        bubbleShape = userBubbleShape,
+                                        bubbleColor = userBubbleColor,
+                                        bubbleBorder = userBubbleBorder,
+                                        textStyle = userTextStyle,
+                                        handleClickCitation = handleClickCitation,
+                                        onClick = { onUserMessageClick?.invoke() },
+                                        onLongClick = { onLongPressMessage?.invoke() },
+                                    )
                                 }
                             } else {
                                 // Extract voice block if present and enabled
@@ -931,7 +905,7 @@ private fun MessagePartsBlock(
  * - 译文固定放在同一气泡内部最下方：原文/表情 → 分隔线 → 译文（小一号、浅一点）
  */
 @Composable
-private fun RenderAiTextSegment(
+internal fun RenderAiTextSegment(
     text: String,
     sticker: BubbleStickerConfig,
     bubbleShape: Shape,
@@ -1046,6 +1020,69 @@ private fun RenderAiTextSegment(
             ) {
                 Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                     content()
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 用户侧文本气泡（文本块 + 表情包）。
+ *
+ * 从聊天消息里单独抽出，气泡工坊预览复用同一套渲染，保证预览与真实聊天一致。
+ */
+@Composable
+internal fun UserMessageTextBubble(
+    text: String,
+    assistant: Assistant?,
+    quickMessages: List<QuickMessage>,
+    sticker: BubbleStickerConfig,
+    bubbleShape: Shape,
+    bubbleColor: Color,
+    bubbleBorder: BorderStroke?,
+    textStyle: TextStyle,
+    handleClickCitation: (String) -> Unit,
+    onClick: () -> Unit = {},
+    onLongClick: () -> Unit = {},
+) {
+    val blocks = remember(text) { StickerTags.blocks(text) }
+    BubbleStickerFrame(
+        sticker = sticker,
+        side = BubbleSide.USER,
+    ) {
+        Surface(
+            modifier = Modifier
+                .animateContentSize()
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                ),
+            shape = bubbleShape,
+            color = bubbleColor,
+            border = bubbleBorder,
+        ) {
+            Column(
+                modifier = Modifier.padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                blocks.forEach { block ->
+                    when (block) {
+                        is StickerContentBlock.Text -> MarkdownBlock(
+                            content = block.text.replaceRegexes(
+                                assistant = assistant,
+                                scope = AssistantAffectScope.USER,
+                                visual = true,
+                            ),
+                            style = textStyle,
+                            onClickCitation = handleClickCitation,
+                        )
+
+                        is StickerContentBlock.Stickers -> StickerRunRow(
+                            refs = block.refs,
+                            quickMessages = quickMessages,
+                            imageSize = 100.dp,
+                        )
+                    }
                 }
             }
         }

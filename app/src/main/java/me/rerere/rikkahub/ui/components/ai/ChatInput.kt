@@ -79,6 +79,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -455,12 +456,21 @@ private fun ActionIconButton(
         modifier = Modifier.size(34.dp),
         shape = CircleShape,
         tonalElevation = 0.dp,
-        // 小圆底跟着主题走：浅色主题浅、深色主题深，不再是一块透明
+        // 小圆底跟着主题走，但比原来的 55% 透明度实得多：用 onSecondaryContainer 稍微压深 secondaryContainer
+        // （不透明），在粉色壁纸上轮廓清晰，同时仍比右侧 primary 发送按钮柔和。
         color = if (offlineChat) OfflineRosePalette.ActionFill
-        else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+        else lerp(
+            MaterialTheme.colorScheme.secondaryContainer,
+            MaterialTheme.colorScheme.onSecondaryContainer,
+            0.24f,
+        ),
         contentColor = if (offlineChat) OfflineRosePalette.ActionIcon
         else MaterialTheme.colorScheme.onSecondaryContainer,
-        border = if (offlineChat) BorderStroke(1.dp, OfflineRosePalette.ActionBorder) else null,
+        border = if (offlineChat) {
+            BorderStroke(1.dp, OfflineRosePalette.ActionBorder)
+        } else {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.12f))
+        },
     ) {
         Box(
             modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center

@@ -48,13 +48,14 @@ import me.rerere.hugeicons.stroke.Clapping01
 import me.rerere.hugeicons.stroke.Database02
 import me.rerere.hugeicons.stroke.GlobalSearch
 import me.rerere.hugeicons.stroke.ImageUpload
-import me.rerere.hugeicons.stroke.LookTop
 import me.rerere.hugeicons.stroke.McpServer
 import me.rerere.hugeicons.stroke.Megaphone01
+import me.rerere.hugeicons.stroke.Message02
 import me.rerere.hugeicons.stroke.Package
 import me.rerere.hugeicons.stroke.ServerStack01
 import me.rerere.hugeicons.stroke.Settings03
 import me.rerere.hugeicons.stroke.Share04
+import me.rerere.hugeicons.stroke.Star
 import me.rerere.hugeicons.stroke.Sun01
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
@@ -160,9 +161,9 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                                 )
                             )
                         },
-                        leadingContent = { Icon(HugeIcons.LookTop, null) },
-                        supportingContent = { Text(stringResource(R.string.setting_page_assistant_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_page_assistant)) },
+                        leadingContent = { Icon(HugeIcons.Star, null) },
+                        supportingContent = { Text("检查KK的身体状态") },
+                        headlineContent = { Text("Koun") },
                     )
                     item(
                         onClick = { navController.navigate(Screen.Extensions) },
@@ -258,6 +259,12 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                             }
                         },
                         headlineContent = { Text(stringResource(R.string.setting_page_chat_storage)) },
+                    )
+                    item(
+                        onClick = { navController.navigate(Screen.ChatRecordManager) },
+                        leadingContent = { Icon(HugeIcons.Message02, null) },
+                        supportingContent = { Text("查看并清理各助手的聊天窗口") },
+                        headlineContent = { Text("管理各助手聊天记录") },
                     )
                 }
             }

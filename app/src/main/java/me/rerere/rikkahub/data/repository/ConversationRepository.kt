@@ -329,6 +329,23 @@ class ConversationRepository(
         filesManager.deleteChatFiles(fullConversation.files)
     }
 
+    /**
+     * 仅按窗口 ID 删除该窗口（及其消息节点、搜索索引、窗口内附件）。
+     * 不经过 conversationToConversationEntity 的 base64 校验，避免旧记录无法清理；
+     * 不触碰助手本体、记忆或其它窗口。
+     */
+    suspend fun deleteConversationById(conversationId: String) {
+        val conversation = runCatching { getConversationById(Uuid.parse(conversationId)) }.getOrNull()
+        messageFtsManager.deleteConversation(conversationId)
+        database.withTransaction {
+            // message_node 通过外键 CASCADE 一并删除
+            conversationDAO.deleteById(conversationId)
+        }
+        if (conversation != null) {
+            filesManager.deleteChatFiles(conversation.files)
+        }
+    }
+
     suspend fun searchMessages(
         keyword: String,
         sort: MessageSearchSort = MessageSearchSort.RELEVANCE,
