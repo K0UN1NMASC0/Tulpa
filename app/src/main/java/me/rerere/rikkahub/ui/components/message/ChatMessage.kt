@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
@@ -62,9 +61,10 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.LinkAnnotation
@@ -74,7 +74,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.util.fastAll
 import androidx.compose.ui.util.fastForEach
 import androidx.compose.ui.util.fastForEachIndexed
@@ -148,6 +154,49 @@ import me.rerere.rikkahub.data.voice.VoiceCacheManager
 import me.rerere.rikkahub.ui.pages.chat.LocalOfflineChat
 import me.rerere.rikkahub.ui.theme.OfflineRosePalette
 
+/**
+ * 把长按菜单放在被长按气泡的上方或下方（按气泡在屏幕中的位置选择），并保证不超出窗口边界。
+ * [bubbleRect] 是气泡在窗口坐标系里的矩形。
+ */
+private class BubbleActionsMenuPositionProvider(
+    private val bubbleRect: Rect,
+    private val gapPx: Int,
+    private val marginPx: Int,
+) : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset {
+        val margin = marginPx.coerceAtLeast(0)
+        val maxX = (windowSize.width - popupContentSize.width - margin).coerceAtLeast(margin)
+        val x = ((bubbleRect.left + bubbleRect.right) / 2f - popupContentSize.width / 2f)
+            .roundToInt()
+            .coerceIn(margin, maxX)
+
+        val maxY = (windowSize.height - popupContentSize.height - margin).coerceAtLeast(margin)
+        val spaceAbove = bubbleRect.top - gapPx - margin
+        val spaceBelow = windowSize.height - bubbleRect.bottom - gapPx - margin
+        val preferAbove = (bubbleRect.top + bubbleRect.bottom) / 2f > windowSize.height / 2f
+        val fitsAbove = spaceAbove >= popupContentSize.height
+        val fitsBelow = spaceBelow >= popupContentSize.height
+        val placeAbove = when {
+            preferAbove && fitsAbove -> true
+            !preferAbove && fitsBelow -> false
+            fitsAbove -> true
+            fitsBelow -> false
+            else -> spaceAbove > spaceBelow
+        }
+        val idealY = if (placeAbove) {
+            bubbleRect.top.roundToInt() - gapPx - popupContentSize.height
+        } else {
+            bubbleRect.bottom.roundToInt() + gapPx
+        }
+        return IntOffset(x, idealY.coerceIn(margin, maxY))
+    }
+}
+
 @Composable
 fun ChatMessage(
     node: MessageNode,
@@ -187,11 +236,10 @@ fun ChatMessage(
     val bubbleBounds = remember { mutableMapOf<Int, Rect>() }
     val bubbleContents = remember { mutableMapOf<Int, String>() }
     var pressedBubbleText by remember { mutableStateOf<String?>(null) }
-    var menuAnchor by remember { mutableStateOf<Offset?>(null) }
+    var menuAnchor by remember { mutableStateOf<Rect?>(null) }
     var chatCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val navController = LocalNavController.current
     val context = LocalContext.current
-    val rootView = LocalView.current
     val colorScheme = MaterialTheme.colorScheme
     val showActions = if (lastMessage) {
         !loading
@@ -201,21 +249,23 @@ fun ChatMessage(
 
     // 把操作菜单锚定到被长按的气泡附近：靠上时弹在气泡下方，靠下时弹在上方
     fun openMessageActions(bubbleKey: Int?, pressOffset: Offset?) {
-        val origin = chatCoordinates?.positionInRoot()
+        val coordinates = chatCoordinates
         val bounds = bubbleKey?.let { bubbleBounds[it] }
-        menuAnchor = if (bounds != null && origin != null) {
-            val localRect = bounds.translate(-origin.x, -origin.y)
-            val screenHeight = rootView.rootView.height.toFloat().takeIf { it > 0f }
-            val preferAbove = screenHeight != null &&
-                origin.y + localRect.bottom > screenHeight * 0.55f
-            Offset(
-                x = localRect.left.coerceAtLeast(0f),
-                y = (if (preferAbove) localRect.top else localRect.bottom).coerceAtLeast(0f),
+        menuAnchor = if (bounds != null && coordinates != null) {
+            // bubbleBounds 存的是 root 坐标，而 Popup 的位置用窗口坐标。
+            val rootOrigin = coordinates.positionInRoot()
+            val windowOrigin = coordinates.positionInWindow()
+            bounds.translate(
+                windowOrigin.x - rootOrigin.x,
+                windowOrigin.y - rootOrigin.y,
             )
+        } else if (pressOffset != null && coordinates != null) {
+            val point = coordinates.localToWindow(pressOffset)
+            Rect(point.x, point.y, point.x, point.y)
         } else if (pressOffset != null) {
-            pressOffset
+            Rect(pressOffset.x, pressOffset.y, pressOffset.x, pressOffset.y)
         } else {
-            Offset(24f, 160f)
+            Rect(24f, 160f, 24f, 160f)
         }
         pressedBubbleText = bubbleKey?.let { bubbleContents[it] }
         showActionsMenu = true
@@ -334,16 +384,22 @@ fun ChatMessage(
 
     }
     val anchor = menuAnchor
-    if (anchor != null) {
-        Box(
-            modifier = Modifier.offset {
-                IntOffset(anchor.x.roundToInt(), anchor.y.roundToInt())
-            }
+    if (anchor != null && !readOnly && showActions && showActionsMenu) {
+        val density = LocalDensity.current
+        Popup(
+            popupPositionProvider = BubbleActionsMenuPositionProvider(
+                bubbleRect = anchor,
+                gapPx = with(density) { 8.dp.roundToPx() },
+                marginPx = with(density) { 12.dp.roundToPx() },
+            ),
+            onDismissRequest = { showActionsMenu = false },
+            properties = PopupProperties(focusable = true),
         ) {
-            DropdownMenu(
-                expanded = !readOnly && showActions && showActionsMenu,
-                onDismissRequest = { showActionsMenu = false },
+            Surface(
                 shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                tonalElevation = 3.dp,
+                shadowElevation = 6.dp,
             ) {
                 Column(modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)) {
                     ChatMessageActionButtons(
