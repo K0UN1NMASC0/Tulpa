@@ -79,7 +79,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -131,6 +130,7 @@ import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.hooks.ChatInputState
 import me.rerere.rikkahub.ui.pages.chat.LocalOfflineChat
+import me.rerere.rikkahub.ui.theme.LocalDarkMode
 import me.rerere.rikkahub.ui.theme.OfflineRosePalette
 import me.rerere.rikkahub.utils.StickerTags
 import me.rerere.rikkahub.utils.SoundEffectPlayer
@@ -161,7 +161,8 @@ fun ChatInput(
     val quickMessages = remember(settings.quickMessages, assistant.quickMessageIds) {
         settings.getQuickMessagesOfAssistant(assistant)
     }
-    val hazeTintColor = MaterialTheme.colorScheme.surfaceContainerLow
+    val darkTheme = LocalDarkMode.current
+    val hazeTintColor = if (darkTheme) OnlineInputPinkSurfaceDark else OnlineInputPinkSurfaceLight
     val isLiquid = !offlineChat && settings.displaySetting.glassStyle == GlassStyle.LIQUID
     val isBlur = !offlineChat && settings.displaySetting.glassStyle != GlassStyle.NONE
     // 玻璃强度：0 = 最通透，1 = 最浑厚。同时驱动 tint 透明度和模糊半径
@@ -265,15 +266,7 @@ fun ChatInput(
                     ),
                 shape = containerShape,
                 tonalElevation = 0.dp,
-                border = if (offlineChat) {
-                    BorderStroke(1.dp, OfflineRosePalette.InputBorder)
-                } else {
-                    BorderStroke(
-                        if (isLiquid) 0.5.dp else 1.dp,
-                        if (isLiquid) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
-                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                    )
-                },
+                border = if (offlineChat) BorderStroke(1.dp, OfflineRosePalette.InputBorder) else null,
                 color = if (offlineChat) {
                     OfflineRosePalette.InputFill
                 } else if (isBlur) {
@@ -445,32 +438,38 @@ fun ChatInput(
     }
 }
 
+// 聊天底栏的新一版粉色：浅色是草莓奶昔粉，深色是同色系的暗玫粉；不跟随主题的灰调混色。
+private val OnlineInputPinkSurfaceLight = Color(0xFFFFE4EE)
+private val OnlineInputPinkSurfaceDark = Color(0xFF3B2730)
+private val OnlineInputPinkButtonLight = Color(0xFFF4AFC6)
+private val OnlineInputPinkButtonDark = Color(0xFF7A4056)
+private val OnlineInputPinkIconLight = Color(0xFF61273C)
+private val OnlineInputPinkIconDark = Color(0xFFFFD5E2)
+
 @Composable
 private fun ActionIconButton(
     onClick: () -> Unit,
     content: @Composable () -> Unit,
 ) {
     val offlineChat = LocalOfflineChat.current
+    val darkTheme = LocalDarkMode.current
     Surface(
         onClick = onClick,
         modifier = Modifier.size(34.dp),
         shape = CircleShape,
         tonalElevation = 0.dp,
-        // 小圆底跟着主题走，但比原来的 55% 透明度实得多：用 onSecondaryContainer 稍微压深 secondaryContainer
-        // （不透明），在粉色壁纸上轮廓清晰，同时仍比右侧 primary 发送按钮柔和。
-        color = if (offlineChat) OfflineRosePalette.ActionFill
-        else lerp(
-            MaterialTheme.colorScheme.secondaryContainer,
-            MaterialTheme.colorScheme.onSecondaryContainer,
-            0.24f,
-        ),
-        contentColor = if (offlineChat) OfflineRosePalette.ActionIcon
-        else MaterialTheme.colorScheme.onSecondaryContainer,
-        border = if (offlineChat) {
-            BorderStroke(1.dp, OfflineRosePalette.ActionBorder)
-        } else {
-            BorderStroke(1.dp, MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.12f))
+        // 上一版的 34dp 圆形保持不变，只换成清晰但不抢眼的玫粉底、深玫图标，不再加描边。
+        color = when {
+            offlineChat -> OfflineRosePalette.ActionFill
+            darkTheme -> OnlineInputPinkButtonDark
+            else -> OnlineInputPinkButtonLight
         },
+        contentColor = when {
+            offlineChat -> OfflineRosePalette.ActionIcon
+            darkTheme -> OnlineInputPinkIconDark
+            else -> OnlineInputPinkIconLight
+        },
+        border = if (offlineChat) BorderStroke(1.dp, OfflineRosePalette.ActionBorder) else null,
     ) {
         Box(
             modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center

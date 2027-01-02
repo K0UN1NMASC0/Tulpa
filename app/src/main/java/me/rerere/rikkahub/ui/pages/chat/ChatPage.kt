@@ -3,7 +3,6 @@ package me.rerere.rikkahub.ui.pages.chat
 import me.rerere.rikkahub.ui.context.showMood
 
 import android.net.Uri
-import android.os.Build
 import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -33,12 +32,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.adaptive.currentWindowDpSize
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -99,13 +96,8 @@ import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.context.Navigator
 import me.rerere.rikkahub.ui.hooks.ChatInputState
 import me.rerere.rikkahub.ui.hooks.EditStateContent
-import me.rerere.rikkahub.ui.hooks.rememberAmoledDarkMode
 import me.rerere.rikkahub.ui.hooks.useEditState
-import me.rerere.rikkahub.ui.theme.LocalExtendColors
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
-import me.rerere.rikkahub.ui.theme.darkExtendColors
-import me.rerere.rikkahub.ui.theme.findPresetTheme
-import me.rerere.rikkahub.ui.theme.findThemeById
 import me.rerere.rikkahub.utils.ImageUtils
 import me.rerere.rikkahub.utils.base64Decode
 import me.rerere.rikkahub.utils.isAllowedFileType
@@ -357,7 +349,7 @@ private fun ChatPageContent(
     TTSAutoPlay(vm = vm, setting = setting, conversation = conversation)
     val wasDarkBeforeOffline = LocalDarkMode.current
     OfflineSystemBarsEffect(
-        isOffline = vm.offlineMode || previewMode,
+        isOffline = vm.offlineMode,
         wasDark = wasDarkBeforeOffline
     )
 
@@ -608,48 +600,8 @@ private fun ChatPageContent(
     }
     if (vm.offlineMode) {
         OfflineMeetTheme(setting) { pageContent() }
-    } else if (previewMode) {
-        PreviewDarkTheme(setting) { pageContent() }
     } else {
         pageContent()
-    }
-}
-
-/**
- * 预览页专用的深色主题：取当前主题对应的深色配色，只包裹这一页，不改全局主题。
- */
-@Composable
-private fun PreviewDarkTheme(
-    setting: Settings,
-    content: @Composable () -> Unit,
-) {
-    val context = LocalContext.current
-    val amoledDarkMode by rememberAmoledDarkMode()
-    val colorScheme = remember(setting.themeId, setting.customThemes, setting.dynamicColor, amoledDarkMode) {
-        val darkScheme = when {
-            setting.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
-                dynamicDarkColorScheme(context)
-            else -> {
-                val theme = findThemeById(setting.themeId, setting.customThemes)
-                    ?: findPresetTheme(setting.themeId)
-                theme.getColorScheme(dark = true)
-            }
-        }
-        if (amoledDarkMode) {
-            darkScheme.copy(background = Color(0xFF000000), surface = Color(0xFF000000))
-        } else {
-            darkScheme
-        }
-    }
-
-    CompositionLocalProvider(
-        LocalDarkMode provides true,
-        LocalExtendColors provides darkExtendColors(),
-    ) {
-        MaterialTheme(
-            colorScheme = colorScheme,
-            content = content,
-        )
     }
 }
 
