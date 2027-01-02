@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.chat
 
+import me.rerere.rikkahub.ui.context.showMood
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
@@ -143,7 +145,7 @@ fun ChatExportSheet(
                 OutlinedCard(
                     onClick = {
                         exportToMarkdown(context, conversation, selectedMessages)
-                        toaster.show(
+                        toaster.showMood(
                             markdownSuccessMessage,
                             type = ToastType.Success
                         )
@@ -217,13 +219,13 @@ fun ChatExportSheet(
                                             )
                                         }.onFailure {
                                             it.printStackTrace()
-                                            toaster.show(
+                                            toaster.showMood(
                                                 message = "Failed to export image: ${it.message}",
                                                 type = ToastType.Error
                                             )
                                         }
                                     }
-                                    toaster.show(
+                                    toaster.showMood(
                                         imageSuccessMessage,
                                         type = ToastType.Success
                                     )

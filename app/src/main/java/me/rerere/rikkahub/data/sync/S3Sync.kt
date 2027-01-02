@@ -8,6 +8,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import me.rerere.rikkahub.data.files.FileFolders
 import me.rerere.rikkahub.data.files.SkillPaths
+import me.rerere.rikkahub.data.repository.PeriodRecordRepository
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.migration.SettingsJsonMigrator
@@ -180,6 +181,11 @@ class S3Sync(
                 } else {
                     Log.w(TAG, "prepareBackupFile: Fonts folder does not exist or is not a directory")
                 }
+
+                val periodRecordsFile = File(context.filesDir, PeriodRecordRepository.FILE_NAME)
+                if (periodRecordsFile.exists() && periodRecordsFile.isFile) {
+                    addFileToZip(zipOut, periodRecordsFile, PeriodRecordRepository.FILE_NAME)
+                }
             }
         }
 
@@ -298,6 +304,17 @@ class S3Sync(
                                         "restoreFromBackupFile: Restored ${zipEntry.name} (${targetFile.length()} bytes)"
                                     )
                                 }
+                            } else if (config.items.contains(S3Config.BackupItem.FILES) &&
+                                zipEntry.name == PeriodRecordRepository.FILE_NAME
+                            ) {
+                                val targetFile = File(context.filesDir, PeriodRecordRepository.FILE_NAME)
+                                FileOutputStream(targetFile).use { outputStream ->
+                                    zipIn.copyTo(outputStream)
+                                }
+                                Log.i(
+                                    TAG,
+                                    "restoreFromBackupFile: Restored ${zipEntry.name} (${targetFile.length()} bytes)"
+                                )
                             } else {
                                 Log.i(TAG, "restoreFromBackupFile: Skipping entry ${zipEntry.name}")
                             }

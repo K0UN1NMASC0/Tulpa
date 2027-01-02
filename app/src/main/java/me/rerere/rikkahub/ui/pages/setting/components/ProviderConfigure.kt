@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.setting.components
 
+import me.rerere.rikkahub.ui.context.showMood
+
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -271,7 +273,7 @@ private fun ProviderConfigureOpenAI(
             onCheckedChange = {
                 onEdit(provider.copy(useResponseApi = it))
                 if (it && provider.baseUrl.toHttpUrlOrNull()?.host != "api.openai.com") {
-                    toaster.show(message = responseAPIWarning, type = ToastType.Warning)
+                    toaster.showMood(message = responseAPIWarning, type = ToastType.Warning)
                 }
             }
         )
@@ -401,9 +403,9 @@ private fun ProviderConfigureGoogle(
                     privateKey = json["private_key"]?.jsonPrimitive?.contentOrNull?.ifEmpty { null } ?: provider.privateKey,
                 )
             )
-            toaster.show("Service account imported", type = ToastType.Success)
+            toaster.showMood("Service account imported", type = ToastType.Success)
         } catch (e: Exception) {
-            toaster.show("Failed to import: ${e.message}", type = ToastType.Error)
+            toaster.showMood("Failed to import: ${e.message}", type = ToastType.Error)
         }
     }
 

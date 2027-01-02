@@ -85,6 +85,8 @@ import me.rerere.rikkahub.ui.pages.assistant.detail.AssistantExtensionsPage
 import me.rerere.rikkahub.ui.pages.assistant.detail.AssistantLocalToolPage
 import me.rerere.rikkahub.ui.pages.assistant.detail.AssistantMcpPage
 import me.rerere.rikkahub.ui.pages.assistant.detail.AssistantMemoryPage
+import me.rerere.rikkahub.ui.pages.chat.LongTermMemoryListPage
+import me.rerere.rikkahub.ui.pages.chat.LongTermMemoryPage
 import me.rerere.rikkahub.ui.pages.assistant.detail.AssistantPromptPage
 import me.rerere.rikkahub.ui.pages.assistant.detail.AssistantRequestPage
 import me.rerere.rikkahub.ui.pages.backup.BackupPage
@@ -115,6 +117,9 @@ import me.rerere.rikkahub.ui.pages.setting.SettingPreferencesBeautifyPage
 import me.rerere.rikkahub.ui.pages.setting.SettingThemePage
 import me.rerere.rikkahub.ui.pages.setting.SettingDonatePage
 import me.rerere.rikkahub.ui.pages.setting.SettingFilesPage
+import me.rerere.rikkahub.ui.pages.setting.ChatRecordManagerPage
+import me.rerere.rikkahub.ui.pages.setting.ChatRecordAssistantPage
+import me.rerere.rikkahub.ui.pages.setting.ChatRecordViewerPage
 import me.rerere.rikkahub.ui.pages.setting.SettingMcpPage
 import me.rerere.rikkahub.ui.pages.setting.SettingModelPage
 import me.rerere.rikkahub.ui.pages.setting.SettingPage
@@ -126,9 +131,11 @@ import me.rerere.rikkahub.ui.pages.setting.SettingSpeechPage
 import me.rerere.rikkahub.ui.pages.setting.SettingWebPage
 import me.rerere.rikkahub.ui.pages.share.handler.ShareHandlerPage
 import me.rerere.rikkahub.ui.pages.avatarframe.AvatarFrameEditorPage
+import me.rerere.rikkahub.ui.pages.chat.DrawerAppearancePage
 import me.rerere.rikkahub.ui.pages.stats.StatsPage
 import me.rerere.rikkahub.ui.pages.voice.VoiceArchivePage
 import me.rerere.rikkahub.ui.pages.translator.TranslatorPage
+import me.rerere.rikkahub.ui.pages.period.PeriodTrackerPage
 import me.rerere.rikkahub.ui.pages.webview.WebViewPage
 import me.rerere.rikkahub.ui.pages.home.HomePage
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
@@ -368,6 +375,12 @@ class RouteActivity : ComponentActivity() {
                                 AssistantPromptPage(key.id)
                             }
 
+                            entry<Screen.LongTermMemory> { key ->
+                                LongTermMemoryPage(key.conversationId)
+                            }
+                            entry<Screen.LongTermMemoryList> {
+                                LongTermMemoryListPage()
+                            }
                             entry<Screen.AssistantMemory> { key ->
                                 AssistantMemoryPage(key.id)
                             }
@@ -482,6 +495,18 @@ class RouteActivity : ComponentActivity() {
                                 SettingFilesPage()
                             }
 
+                            entry<Screen.ChatRecordManager> {
+                                ChatRecordManagerPage()
+                            }
+
+                            entry<Screen.ChatRecordAssistant> { key ->
+                                ChatRecordAssistantPage(assistantId = key.assistantId)
+                            }
+
+                            entry<Screen.ChatRecordViewer> { key ->
+                                ChatRecordViewerPage(conversationId = key.conversationId)
+                            }
+
                             entry<Screen.SettingWeb> {
                                 SettingWebPage()
                             }
@@ -546,8 +571,16 @@ class RouteActivity : ComponentActivity() {
                                 VoiceArchivePage()
                             }
 
+                            entry<Screen.PeriodTracker> {
+                                PeriodTrackerPage()
+                            }
+
                             entry<Screen.AvatarFrameEditor> { key ->
                                 AvatarFrameEditorPage(target = key.target)
+                            }
+
+                            entry<Screen.DrawerAppearance> {
+                                DrawerAppearancePage()
                             }
                         }
                     )
@@ -633,6 +666,12 @@ sealed interface Screen : NavKey {
     data class AssistantMemory(val id: String) : Screen
 
     @Serializable
+    data class LongTermMemory(val conversationId: String) : Screen
+
+    @Serializable
+    data object LongTermMemoryList : Screen
+
+    @Serializable
     data class AssistantRequest(val id: String) : Screen
 
     @Serializable
@@ -714,6 +753,15 @@ sealed interface Screen : NavKey {
     data object SettingFiles : Screen
 
     @Serializable
+    data object ChatRecordManager : Screen
+
+    @Serializable
+    data class ChatRecordAssistant(val assistantId: String) : Screen
+
+    @Serializable
+    data class ChatRecordViewer(val conversationId: String) : Screen
+
+    @Serializable
     data object SettingWeb : Screen
 
     @Serializable
@@ -759,5 +807,11 @@ sealed interface Screen : NavKey {
     data object VoiceArchive : Screen
 
     @Serializable
+    data object PeriodTracker : Screen
+
+    @Serializable
     data class AvatarFrameEditor(val target: String = "user") : Screen
+
+    @Serializable
+    data object DrawerAppearance : Screen
 }

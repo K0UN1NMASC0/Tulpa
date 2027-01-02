@@ -26,17 +26,16 @@ fun buildMemoryTools(
     Tool(
         name = "memory_tool",
         description = """
-            The memory tool stores long-term information across conversations.
-            Use `action` to control the operation: `create` (add), `edit` (update), `delete` (remove).
-            - No relevant record: `create` + `content`
-            - Existing relevant record: `edit` + `id` + `content`
-            - Outdated/irrelevant record: `delete` + `id`
-            Memories will automatically appear in the <memories> tag in later conversations.
-            Do not store sensitive information (e.g., ethnicity, religion, sexual orientation, political views, sex life, criminal records).
-            You may store: preferred name, preferences, plans, work-related notes, chat style preferences, first chat time, etc.
-            Do not show memory content directly in the conversation unless the user explicitly asks.
+            The memory tool keeps the things you want to remember across conversations.
+            Use `action`: `create` (add), `edit` (update), `delete` (remove).
+            - Nothing related yet: `create` + `content`
+            - Related entry exists: `edit` + `id` + `content`
+            - Entry no longer true: `delete` + `id`
+            What you save comes back to you in later conversations as things you remember — you can bring them up naturally whenever they fit.
+            Worth saving: preferred name, likes and dislikes, plans, work notes, how they like to talk, anniversaries, the day you first talked, etc.
+            Sensitive categories (ethnicity, religion, sexual orientation, political views, sex life, criminal records) don't need to go into the memory.
             Today is ${LocalDate.now().toLocalString(true)}.
-            Similar memories should be merged; prefer updating existing records.
+            Prefer merging into an existing entry over piling up near-duplicates.
 
             Examples:
             {"action":"create","content":"User prefers brief replies and is more active on weekends."}

@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import me.rerere.ai.ui.UIMessagePart
+import me.rerere.rikkahub.utils.StickerTags
 import kotlin.uuid.Uuid
 
 class ChatInputState {
@@ -48,7 +49,7 @@ class ChatInputState {
     }
 
     fun getContents(): List<UIMessagePart> {
-        val text = textContent.text.toString()
+        val text = StickerTags.normalize(textContent.text.toString())
         if (isEditing()) {
             val originalParts = editingParts
             if (originalParts != null) {
@@ -63,7 +64,7 @@ class ChatInputState {
                         }
 
                         part is UIMessagePart.Text -> {
-                            merged.add(part)
+                            merged.add(UIMessagePart.Text(StickerTags.normalize(part.text)))
                         }
 
                         else -> {

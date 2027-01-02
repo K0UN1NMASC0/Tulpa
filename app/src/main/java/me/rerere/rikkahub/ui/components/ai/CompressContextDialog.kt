@@ -139,9 +139,9 @@ fun CompressContextDialog(
                             )
                             Text(
                                 text = if (branchMode) {
-                                    "把摘要和保留的消息放进一个新对话，原对话完整保留在历史里"
+                                    "压缩结果存进新对话的「长期记忆」里，聊天页不会多出一个气泡；原对话完整保留在历史里"
                                 } else {
-                                    "在当前对话原地压缩（原消息会被摘要替换）"
+                                    "在当前对话原地压缩：旧消息收进「长期记忆」，聊天页不再出现摘要气泡"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant

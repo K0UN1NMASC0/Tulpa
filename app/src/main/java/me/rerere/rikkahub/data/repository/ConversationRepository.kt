@@ -7,6 +7,9 @@ import androidx.paging.PagingData
 import androidx.paging.PagingSource
 import androidx.paging.map
 import androidx.room.withTransaction
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -15,6 +18,7 @@ import me.rerere.rikkahub.data.db.AppDatabase
 import me.rerere.rikkahub.data.db.fts.MessageFtsManager
 import me.rerere.rikkahub.data.db.fts.MessageSearchSort
 import me.rerere.rikkahub.data.db.dao.ConversationDAO
+import me.rerere.rikkahub.data.db.dao.ConversationMemoryRow
 import me.rerere.rikkahub.data.db.dao.FavoriteDAO
 import me.rerere.rikkahub.data.db.dao.MessageNodeDAO
 import me.rerere.rikkahub.data.db.entity.ConversationEntity
@@ -267,6 +271,9 @@ class ConversationRepository(
             }
         }
 
+    fun getConversationsWithMemory(): Flow<List<ConversationMemoryRow>> =
+        conversationDAO.getConversationsWithMemory()
+
     suspend fun getConversationById(uuid: Uuid): Conversation? {
         val entity = conversationDAO.getConversationById(uuid.toString())
         return if (entity != null) {
@@ -322,6 +329,23 @@ class ConversationRepository(
         filesManager.deleteChatFiles(fullConversation.files)
     }
 
+    /**
+     * 仅按窗口 ID 删除该窗口（及其消息节点、搜索索引、窗口内附件）。
+     * 不经过 conversationToConversationEntity 的 base64 校验，避免旧记录无法清理；
+     * 不触碰助手本体、记忆或其它窗口。
+     */
+    suspend fun deleteConversationById(conversationId: String) {
+        val conversation = runCatching { getConversationById(Uuid.parse(conversationId)) }.getOrNull()
+        messageFtsManager.deleteConversation(conversationId)
+        database.withTransaction {
+            // message_node 通过外键 CASCADE 一并删除
+            conversationDAO.deleteById(conversationId)
+        }
+        if (conversation != null) {
+            filesManager.deleteChatFiles(conversation.files)
+        }
+    }
+
     suspend fun searchMessages(
         keyword: String,
         sort: MessageSearchSort = MessageSearchSort.RELEVANCE,
@@ -362,6 +386,8 @@ class ConversationRepository(
             lorebookIds = JsonInstant.encodeToString(conversation.lorebookIds),
             workspaceCwd = conversation.workspaceCwd ?: "",
             folderId = conversation.folderId?.toString() ?: "",
+            memorySummary = conversation.memorySummary,
+            summaryCoveredAt = conversation.summaryCoveredAt,
         )
     }
 
@@ -383,6 +409,8 @@ class ConversationRepository(
             lorebookIds = JsonInstant.decodeFromString(conversationEntity.lorebookIds),
             workspaceCwd = conversationEntity.workspaceCwd.ifEmpty { null },
             folderId = conversationEntity.folderId.ifEmpty { null }?.let { Uuid.parse(it) },
+            memorySummary = conversationEntity.memorySummary,
+            summaryCoveredAt = conversationEntity.summaryCoveredAt,
         )
     }
 
@@ -413,6 +441,16 @@ class ConversationRepository(
         )
     }
 
+    /**
+     * 单列更新会话长期记忆。刻意不走整对象保存：会话未加载时整对象会把消息覆盖成空。
+     */
+    suspend fun updateConversationMemorySummary(conversationId: Uuid, summary: String) {
+        conversationDAO.updateMemorySummary(
+            id = conversationId.toString(),
+            summary = summary,
+        )
+    }
+
     private fun conversationSummaryToConversation(entity: LightConversationEntity): Conversation {
         return Conversation(
             id = Uuid.parse(entity.id),
@@ -433,37 +471,22 @@ class ConversationRepository(
             .toSet()
 
         return database.withTransaction {
-            val nodes = mutableListOf<MessageNode>()
-            var offset = 0
-            val pageSize = 64
-            while (true) {
-                val page = try {
+            val entities = loadMessageNodePages(
+                pageSize = 64,
+                loadPage = { pageSize, offset ->
                     messageNodeDAO.getNodesOfConversationPaged(conversationId, pageSize, offset)
-                } catch (e: SQLiteBlobTooBigException) {
-                    e.printStackTrace()
-                    offset += pageSize
-                    continue
-                } catch (e: IllegalStateException) {
-                    e.printStackTrace()
-                    offset += pageSize
-                    continue
-                }
-                if (page.isEmpty()) break
-                page.forEach { entity ->
-                    val messages = JsonInstant.decodeFromString<List<UIMessage>>(entity.messages)
-                    val nodeId = Uuid.parse(entity.id)
-                    nodes.add(
-                        MessageNode(
-                            id = nodeId,
-                            messages = messages,
-                            selectIndex = entity.selectIndex,
-                            isFavorite = favoriteNodeIds.contains(nodeId)
-                        )
-                    )
-                }
-                offset += page.size
+                },
+            )
+            entities.map { entity ->
+                val messages = JsonInstant.decodeFromString<List<UIMessage>>(entity.messages)
+                val nodeId = Uuid.parse(entity.id)
+                MessageNode(
+                    id = nodeId,
+                    messages = messages,
+                    selectIndex = entity.selectIndex,
+                    isFavorite = favoriteNodeIds.contains(nodeId)
+                )
             }
-            nodes
         }
     }
 
@@ -479,6 +502,40 @@ class ConversationRepository(
         }
         messageNodeDAO.insertAll(entities)
     }
+}
+
+/**
+ * 分页读取消息节点。SQLiteBlobTooBigException 会跳过整页，但协程取消必须原样抛出：
+ * CancellationException 是 IllegalStateException 的子类，曾被吞掉后在事务内无限翻页，
+ * 导致整个数据库被卡住。
+ */
+internal suspend fun <T> loadMessageNodePages(
+    pageSize: Int,
+    loadPage: suspend (limit: Int, offset: Int) -> List<T>,
+): List<T> {
+    val result = mutableListOf<T>()
+    var offset = 0
+    while (true) {
+        currentCoroutineContext().ensureActive()
+        val page = try {
+            loadPage(pageSize, offset)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: SQLiteBlobTooBigException) {
+            e.printStackTrace()
+            offset += pageSize
+            continue
+        } catch (e: IllegalStateException) {
+            e.printStackTrace()
+            offset += pageSize
+            continue
+        }
+        currentCoroutineContext().ensureActive()
+        if (page.isEmpty()) break
+        result += page
+        offset += page.size
+    }
+    return result
 }
 
 /**

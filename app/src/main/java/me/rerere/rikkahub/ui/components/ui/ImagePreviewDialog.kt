@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.components.ui
 
+import me.rerere.rikkahub.ui.context.showMood
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -67,13 +69,13 @@ fun ImagePreviewDialog(
                     onClick = {
                         lifecycleOwner.lifecycleScope.launch {
                             runCatching {
-                                toaster.show("正在保存")
+                                toaster.showMood("正在保存")
                                 val imgUrl = images[state.currentPage]
                                 filesManager.saveMessageImage(context, imgUrl)
-                                toaster.show(message = "已保存图片", type = ToastType.Success)
+                                toaster.showMood(message = "已保存图片", type = ToastType.Success)
                             }.onFailure {
                                 it.printStackTrace()
-                                toaster.show(
+                                toaster.showMood(
                                     message = it.toString(),
                                     type = ToastType.Error
                                 )

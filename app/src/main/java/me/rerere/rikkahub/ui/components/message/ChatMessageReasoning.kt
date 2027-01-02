@@ -28,12 +28,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -126,7 +120,6 @@ private fun ReasoningContent(
     assistant: Assistant?,
     expandState: ReasoningCardState,
     scrollState: ScrollState,
-    fadeHeight: Float,
     loading: Boolean,
 ) {
     val isPreview = expandState == ReasoningCardState.Preview
@@ -139,27 +132,6 @@ private fun ReasoningContent(
             .let { contentModifier ->
                 if (isPreview) {
                     contentModifier
-                        .graphicsLayer { alpha = 0.99f }
-                        .drawWithCache {
-                            val brush = Brush.verticalGradient(
-                                startY = 0f,
-                                endY = size.height,
-                                colorStops = arrayOf(
-                                    0.0f to Color.Transparent,
-                                    (fadeHeight / size.height) to Color.Black,
-                                    (1 - fadeHeight / size.height) to Color.Black,
-                                    1.0f to Color.Transparent
-                                )
-                            )
-                            onDrawWithContent {
-                                drawContent()
-                                drawRect(
-                                    brush = brush,
-                                    size = Size(size.width, size.height),
-                                    blendMode = BlendMode.DstIn,
-                                )
-                            }
-                        }
                         .heightIn(max = 100.dp)
                         .verticalScroll(scrollState)
                 } else {
@@ -195,7 +167,6 @@ fun ChainOfThoughtScope.ChatMessageReasoningStep(
     reasoning: UIMessagePart.Reasoning,
     model: Model?,
     assistant: Assistant?,
-    fadeHeight: Float = 64f,
     collapsedAdaptiveWidth: Boolean = false,
 ) {
     val (state, loading) = rememberReasoningState(reasoning)
@@ -247,7 +218,6 @@ fun ChainOfThoughtScope.ChatMessageReasoningStep(
                 assistant = assistant,
                 expandState = state.expandState,
                 scrollState = state.scrollState,
-                fadeHeight = fadeHeight,
                 loading = loading,
             )
         },

@@ -39,6 +39,10 @@ import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.Avatar
 import me.rerere.rikkahub.data.model.AvatarFrame
 import me.rerere.rikkahub.data.model.BubbleColorConfig
+import me.rerere.rikkahub.data.model.BubblePreset
+import me.rerere.rikkahub.data.model.DrawerAppearance
+import me.rerere.rikkahub.data.model.DrawerAppearancePreset
+import me.rerere.rikkahub.data.model.InputBarAppearance
 import me.rerere.rikkahub.data.model.InjectionPosition
 import me.rerere.rikkahub.data.model.Lorebook
 import me.rerere.rikkahub.data.model.PromptInjection
@@ -153,6 +157,17 @@ class SettingsStore(
 
         // 赞助提醒
         val SPONSOR_ALERT_DISMISSED_AT = intPreferencesKey("sponsor_alert_dismissed_at")
+
+        // 相遇纪念日（ISO yyyy-MM-dd，空串表示未设置）
+        // 注意：新增 Settings 字段时**必须**同时加进这里 + update() + 读取处，
+        // 否则只在内存里生效，退后台重进就被重置（2026-12-12 洛卡反馈的 bug）。
+        val ANNIVERSARY_DATE = stringPreferencesKey("anniversary_date")
+        // MCP 工具 schema 下发策略
+        val TOOL_LOADING_POLICY = stringPreferencesKey("tool_loading_policy")
+        // 语音块渲染开关
+        val ENABLE_VOICE_BLOCK = booleanPreferencesKey("enable_voice_block")
+        // 挂念系统总开关（关闭后不注入、不唤醒）
+        val INTENT_ENABLED = booleanPreferencesKey("persistent_intents_enabled")
     }
 
     private val dataStore = context.settingsStore
@@ -246,6 +261,12 @@ class SettingsStore(
                 } ?: BackupReminderConfig(),
                 launchCount = preferences[LAUNCH_COUNT] ?: 0,
                 sponsorAlertDismissedAt = preferences[SPONSOR_ALERT_DISMISSED_AT] ?: 0,
+                anniversaryDate = preferences[ANNIVERSARY_DATE] ?: "",
+                toolLoadingPolicy = preferences[TOOL_LOADING_POLICY]
+                    ?.let { name -> ToolLoadingPolicy.entries.firstOrNull { it.name == name } }
+                    ?: ToolLoadingPolicy.AUTO,
+                enableVoiceBlock = preferences[ENABLE_VOICE_BLOCK] != false,
+                intentEnabled = preferences[INTENT_ENABLED] != false,
             )
         }
         .map {
@@ -412,6 +433,10 @@ class SettingsStore(
             preferences[BACKUP_REMINDER_CONFIG] = JsonInstant.encodeToString(settings.backupReminderConfig)
             preferences[LAUNCH_COUNT] = settings.launchCount
             preferences[SPONSOR_ALERT_DISMISSED_AT] = settings.sponsorAlertDismissedAt
+            preferences[ANNIVERSARY_DATE] = settings.anniversaryDate
+            preferences[TOOL_LOADING_POLICY] = settings.toolLoadingPolicy.name
+            preferences[ENABLE_VOICE_BLOCK] = settings.enableVoiceBlock
+            preferences[INTENT_ENABLED] = settings.intentEnabled
         }
     }
 
@@ -538,6 +563,10 @@ data class Settings(
     val searchCommonOptions: SearchCommonOptions = SearchCommonOptions(),
     val searchServiceSelected: Int = 0,
     val mcpServers: List<McpServerConfig> = emptyList(),
+    /** MCP 工具 schema 下发策略：默认 AUTO（工具多了才按需加载） */
+    val toolLoadingPolicy: ToolLoadingPolicy = ToolLoadingPolicy.AUTO,
+    /** 相遇纪念日（ISO yyyy-MM-dd），空字符串表示未设置 */
+    val anniversaryDate: String = "",
     val webDavConfig: WebDavConfig = WebDavConfig(),
     val s3Config: S3Config = S3Config(),
     val ttsProviders: List<TTSProviderSetting> = DEFAULT_TTS_PROVIDERS,
@@ -557,6 +586,8 @@ data class Settings(
     val launchCount: Int = 0,
     val sponsorAlertDismissedAt: Int = 0,
     val enableVoiceBlock: Boolean = true,
+    /** 挂念系统总开关：关闭后完全不注入、不唤醒。 */
+    val intentEnabled: Boolean = true,
 ) {
     companion object {
         // 构造一个用于初始化的settings, 但它不能用于保存，防止使用初始值存储
@@ -588,9 +619,18 @@ enum class GlassStyle {
 data class DisplaySetting(
     val userAvatar: Avatar = Avatar.Dummy,
     val userNickname: String = "",
+    /** 侧栏头像卡片的自定义背景图片（本地 URI，空字符串表示使用默认样式） */
+    val drawerProfileImage: String = "",
+    /** 侧栏顶部资料卡的可视化外观：背景、配色、圆角、描边与贴纸 */
+    val drawerAppearance: DrawerAppearance = DrawerAppearance.DEFAULT,
+    /** 用户在侧栏卡片工坊里保存的外观预设 */
+    val customDrawerAppearances: List<DrawerAppearancePreset> = emptyList(),
+    /** 输入框桌宠角色：kk = KK 棕兔，luoka = 洛卡粉兔 */
+    val inputPetType: String = "kk",
     val useAppIconStyleLoadingIndicator: Boolean = true,
     val showUserAvatar: Boolean = true,
-    val showAssistantBubble: Boolean = false,
+    /** 保留作旧设置兼容；界面已固定显示 TA 的气泡，不再提供关闭开关。 */
+    val showAssistantBubble: Boolean = true,
     val bubbleOpacity: Float = 1.0f,
     val showModelIcon: Boolean = true,
     val showModelName: Boolean = true,
@@ -619,6 +659,8 @@ data class DisplaySetting(
     val enableAutoScroll: Boolean = true,
     val enableLatexRendering: Boolean = true,
     val glassStyle: GlassStyle = GlassStyle.NONE,
+    /** 玻璃强度 0..1：越大越浑厚（色调更重、模糊更强），越小越通透 */
+    val glassIntensity: Float = 0.5f,
     val chatFontFamily: ChatFontFamily = ChatFontFamily.DEFAULT,
     val chatCustomFontPath: String = "",
     val chatCustomFontName: String = "",
@@ -627,7 +669,45 @@ data class DisplaySetting(
     val userAvatarFrame: AvatarFrame = AvatarFrame.EMPTY,
     val assistantAvatarFrame: AvatarFrame = AvatarFrame.EMPTY,
     val bubbleColorConfig: BubbleColorConfig = BubbleColorConfig.DEFAULT,
+    /** 聊天输入栏（底栏）的自定义配色；未设置时沿用在线底栏的粉色默认值。 */
+    val inputBarAppearance: InputBarAppearance = InputBarAppearance(),
+    /** 用户在「美化 → 气泡配色」里保存的气泡预设（只保存颜色、边框和圆角） */
+    val customBubblePresets: List<BubblePreset> = emptyList(),
+    /** 美化取色器里手动保存的颜色（ARGB，0xFFRRGGBB），最多保留两排共 12 个。 */
+    val savedBubbleColors: List<Long> = emptyList(),
+    // ===== 多气泡分条（2026-12-20 重做；新字段避免沿用旧版残留的开关状态）=====
+    /** 是否把助手回复按自然换行拆成多个短气泡（原文、分隔线、译文仍在同一气泡内） */
+    val replyBubbleSplitEnabled: Boolean = false,
+    /** 开关最近一次被打开的时刻（epoch millis）；早于它的历史消息不分条，0 表示从未开启 */
+    val replyBubbleSplitSinceMs: Long = 0L,
+    /** 多气泡分条时，相邻气泡之间的垂直间距（dp） */
+    val replyBubbleSpacing: Int = DEFAULT_REPLY_BUBBLE_SPACING_DP,
+) {
+    companion object {
+        const val MIN_REPLY_BUBBLE_SPACING_DP = 0
+        const val MAX_REPLY_BUBBLE_SPACING_DP = 24
+        const val DEFAULT_REPLY_BUBBLE_SPACING_DP = 4
+    }
+}
+
+/** 把设置值限制在滑杆范围内，避免旧数据/异常值生成负数间距。 */
+fun DisplaySetting.normalizedReplyBubbleSpacing(): Int = replyBubbleSpacing.coerceIn(
+    DisplaySetting.MIN_REPLY_BUBBLE_SPACING_DP,
+    DisplaySetting.MAX_REPLY_BUBBLE_SPACING_DP,
 )
+
+/**
+ * 新版的完整外观优先；只有用户从未改过新版配置且旧版存过背景图时才回退到旧字段，
+ * 这样升级后不会丢失老用户原来的自定义背景。
+ */
+fun DisplaySetting.effectiveDrawerAppearance(): DrawerAppearance {
+    val appearance = drawerAppearance.normalized()
+    return if (appearance == DrawerAppearance.DEFAULT && drawerProfileImage.isNotBlank()) {
+        appearance.copy(backgroundImage = drawerProfileImage)
+    } else {
+        appearance
+    }
+}
 
 @Serializable
 data class WebDavConfig(
@@ -734,7 +814,7 @@ internal val DEFAULT_ASSISTANTS = listOf(
             You are a helpful assistant, called {{char}}, based on model {{model_name}}.
 
             ## Info
-            - Time: {{cur_datetime}}
+            - Time: {{cur_date}}
             - Locale: {{locale}}
             - Timezone: {{timezone}}
             - Device Info: {{device_info}}

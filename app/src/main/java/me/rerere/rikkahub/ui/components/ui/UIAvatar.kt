@@ -1,8 +1,6 @@
 package me.rerere.rikkahub.ui.components.ui
 
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -97,7 +95,8 @@ fun UIAvatar(
     modifier: Modifier = Modifier,
     loading: Boolean = false,
     onUpdate: ((Avatar) -> Unit)? = null,
-    onClick: (() -> Unit)? = null
+    onClick: (() -> Unit)? = null,
+    showEditIndicator: Boolean = true,
 ) {
     val filesManager: FilesManager = koinInject()
     val context = LocalContext.current
@@ -126,9 +125,7 @@ fun UIAvatar(
         freeStyleCropEnabled = false
     )
 
-    val imagePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
+    val launchImagePicker = rememberGalleryImagePicker { uri: Uri? ->
         uri?.let { selectedUri ->
             val tempFile = File(context.appTempFolder, "avatar_pick_${System.currentTimeMillis()}.jpg")
             runCatching {
@@ -194,7 +191,7 @@ fun UIAvatar(
         }
 
         // Show edit icon when editable
-        if (onUpdate != null) {
+        if (onUpdate != null && showEditIndicator) {
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
@@ -230,7 +227,7 @@ fun UIAvatar(
                     Button(
                         onClick = {
                             showPickOption = false
-                            imagePickerLauncher.launch("image/*")
+                            launchImagePicker()
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {

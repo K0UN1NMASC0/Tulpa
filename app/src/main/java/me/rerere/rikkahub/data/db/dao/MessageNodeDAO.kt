@@ -46,6 +46,9 @@ interface MessageNodeDAO {
 
     @RawQuery
     suspend fun getMessageCountPerDayRaw(query: SupportSQLiteQuery): List<MessageDayCount>
+
+    @RawQuery
+    suspend fun getMessageCountsByConversationRaw(query: SupportSQLiteQuery): List<ConversationMessageCount>
 }
 
 data class MessageTokenStats(
@@ -57,6 +60,8 @@ data class MessageTokenStats(
 
 data class MessageDayCount(val day: String, val count: Int)
 
+data class ConversationMessageCount(val conversationId: String = "", val messageCount: Int = 0)
+
 // SQLite json_each() 展开 messages JSON 数组，json_extract() 提取 Token 字段并聚合
 private val TOKEN_STATS_SQL = SimpleSQLiteQuery(
     "SELECT COUNT(*) AS totalMessages, " +
@@ -67,6 +72,17 @@ private val TOKEN_STATS_SQL = SimpleSQLiteQuery(
 )
 
 suspend fun MessageNodeDAO.getTokenStats(): MessageTokenStats = getTokenStatsRaw(TOKEN_STATS_SQL)
+
+// 每个对话实际展示的消息条数（message_node 每个节点只展示当前选中消息，空节点不计入）
+private val MESSAGE_COUNTS_BY_CONVERSATION_SQL = SimpleSQLiteQuery(
+    "SELECT conversation_id AS conversationId, COUNT(*) AS messageCount " +
+        "FROM message_node " +
+        "WHERE messages IS NOT NULL AND json_array_length(messages) > 0 " +
+        "GROUP BY conversation_id"
+)
+
+suspend fun MessageNodeDAO.getMessageCountsByConversation(): List<ConversationMessageCount> =
+    getMessageCountsByConversationRaw(MESSAGE_COUNTS_BY_CONVERSATION_SQL)
 
 // 按用户消息的 createdAt 字段（LocalDateTime ISO 字符串前10位即日期）统计每日消息数
 suspend fun MessageNodeDAO.getMessageCountPerDay(startDate: String): List<MessageDayCount> =
@@ -81,4 +97,3 @@ suspend fun MessageNodeDAO.getMessageCountPerDay(startDate: String): List<Messag
             arrayOf(startDate)
         )
     )
-

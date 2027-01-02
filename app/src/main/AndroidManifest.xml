@@ -176,10 +176,6 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
-            <service
-            android:name=".data.service.ProactiveMessageTriggerService"
-            android:exported="false"
-            android:foregroundServiceType="shortService" />
             <activity
             android:name=".data.service.ProactiveSettingsActivity"
             android:exported="true"

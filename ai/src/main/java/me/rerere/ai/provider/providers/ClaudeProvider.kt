@@ -382,36 +382,32 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
     }
 
     /**
-     * 在倒数第二条非 tool_result 的 user message 的最后一个 content block 上插入 cache_control
+     * 在最后一条 assistant 消息的最后一个可缓存 content block 上插入 cache_control。
+     *
+     * 这样滚动缓存覆盖到上一轮完整回复（包含 assistant 输出），而当前
+     * user 消息末尾可能携带的每轮动态上下文不进入稳定的缓存断点。
      */
     private fun insertMessagesCacheControl(
         messages: JsonArray,
         promptCacheTtl: ClaudePromptCacheTtl
     ): JsonArray {
-        // 找出所有非 tool_result 的 user message 的索引
-        val realUserIndices = messages.mapIndexedNotNull { index, msg ->
-            val obj = msg.jsonObject
-            if (obj["role"]?.jsonPrimitive?.contentOrNull == "user") {
-                val content = obj["content"]?.jsonArray
-                val isToolResult = content?.any {
-                    it.jsonObject["type"]?.jsonPrimitive?.contentOrNull == "tool_result"
-                } == true
-                if (!isToolResult) index else null
-            } else null
+        val targetIndex = messages.indexOfLast { msg ->
+            msg.jsonObject["role"]?.jsonPrimitive?.contentOrNull == "assistant"
         }
+        if (targetIndex < 0) return messages
 
-        // 取倒数第二条
-        val targetIndex = if (realUserIndices.size >= 2) {
-            realUserIndices[realUserIndices.size - 2]
-        } else return messages
-
-        // 在目标 message 的最后一个 content block 上添加 cache_control
         return JsonArray(messages.mapIndexed { index, msg ->
             if (index == targetIndex) {
                 val obj = msg.jsonObject
                 val content = obj["content"]?.jsonArray ?: return@mapIndexed msg
+                val cacheableIndex = content.indexOfLast { block ->
+                    val type = block.jsonObject["type"]?.jsonPrimitive?.contentOrNull
+                    type == "text" || type == "image" || type == "document" ||
+                        type == "tool_use" || type == "tool_result"
+                }
+                if (cacheableIndex < 0) return@mapIndexed msg
                 val newContent = JsonArray(content.mapIndexed { contentIndex, block ->
-                    if (contentIndex == content.lastIndex) {
+                    if (contentIndex == cacheableIndex) {
                         JsonObject(
                             block.jsonObject + mapOf("cache_control" to cacheControlEphemeral(promptCacheTtl))
                         )

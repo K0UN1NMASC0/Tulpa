@@ -581,6 +581,69 @@ internal fun AssistantBasicContent(
                     )
                 }
             }
+
+            HorizontalDivider()
+
+            BackgroundPicker(
+                modifier = Modifier.padding(8.dp),
+                background = assistant.offlineBackground,
+                backgroundOpacity = assistant.offlineBackgroundOpacity,
+                title = "线下模式背景",
+                description = "显示在线下见面页面里的场景背景。",
+                onUpdate = { background ->
+                    onUpdate(
+                        assistant.copy(
+                            offlineBackground = background
+                        )
+                    )
+                }
+            )
+
+            if (assistant.offlineBackground != null) {
+                val offlineBackgroundOpacity = assistant.offlineBackgroundOpacity.coerceIn(0f, 1f)
+                HorizontalDivider()
+                FormItem(
+                    modifier = Modifier.padding(8.dp),
+                    label = { Text("线下背景透明度") },
+                    description = { Text("调整线下见面页面里场景背景的透明度。") }
+                ) {
+                    Slider(
+                        value = offlineBackgroundOpacity,
+                        onValueChange = {
+                            onUpdate(
+                                assistant.copy(
+                                    offlineBackgroundOpacity = it.toFixed(2).toFloatOrNull()?.coerceIn(0f, 1f) ?: 1.0f
+                                )
+                            )
+                        },
+                        valueRange = 0f..1f,
+                        steps = 19,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        text = "${(offlineBackgroundOpacity * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.75f),
+                    )
+                }
+            }
+
+            HorizontalDivider()
+
+            FormItem(
+                modifier = Modifier.padding(8.dp),
+                label = { Text("线下窗口分条") },
+                description = { Text("线下窗口里也按换行把回复拆成多条气泡。") },
+                tail = {
+                    Switch(
+                        checked = assistant.offlineBubbleSplitEnabled,
+                        onCheckedChange = {
+                            onUpdate(assistant.copy(offlineBubbleSplitEnabled = it))
+                        }
+                    )
+                }
+            )
+
         }
     }
 }

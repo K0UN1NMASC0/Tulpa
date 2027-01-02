@@ -252,11 +252,18 @@ private fun ChatListNormal(
 
     // 对话大小警告对话框
     val sizeInfo = rememberConversationSizeInfo(conversation)
-    var showSizeWarningDialog by rememberSaveable(conversation.id) { mutableStateOf(true) }
+    val warningContext = LocalContext.current.applicationContext
+    val conversationId = conversation.id.toString()
+    var showSizeWarningDialog by rememberSaveable(conversationId) {
+        mutableStateOf(!isConversationSizeWarningDismissed(warningContext, conversationId))
+    }
     if (sizeInfo.showWarning && showSizeWarningDialog) {
         ConversationSizeWarningDialog(
             sizeInfo = sizeInfo,
-            onDismiss = { showSizeWarningDialog = false }
+            onDismiss = {
+                showSizeWarningDialog = false
+                markConversationSizeWarningDismissed(warningContext, conversationId)
+            }
         )
     }
 
@@ -309,7 +316,7 @@ private fun ChatListNormal(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier
                     .fillMaxSize()
-                    .hazeSource(state = hazeState)
+                    .hazeSource(state = hazeState, zIndex = 1f)
                     .padding(top = innerPadding.calculateTopPadding()),
             ) {
             itemsIndexed(
@@ -558,7 +565,8 @@ private fun extractMatchingSnippet(
 private fun buildHighlightedText(
     text: String,
     query: String,
-    highlightColor: Color
+    highlightColor: Color,
+    highlightTextColor: Color = Color.Black,
 ): AnnotatedString {
     if (query.isBlank()) {
         return AnnotatedString(text)
@@ -576,7 +584,7 @@ private fun buildHighlightedText(
             withStyle(
                 style = SpanStyle(
                     background = highlightColor,
-                    color = Color.Black
+                    color = highlightTextColor
                 )
             ) {
                 append(text.substring(index, index + query.length))
@@ -618,7 +626,7 @@ private fun ChatListPreview(
         modifier = Modifier
             .padding(top = innerPadding.calculateTopPadding())
             .fillMaxSize()
-            .hazeSource(state = hazeState),
+            .hazeSource(state = hazeState, zIndex = 1f),
     ) {
         // 搜索框
         OutlinedTextField(
@@ -687,7 +695,8 @@ private fun ChatListPreview(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             val highlightColor = MaterialTheme.colorScheme.tertiaryContainer
-                            val highlightedText = remember(searchQuery, message) {
+                            val highlightTextColor = MaterialTheme.colorScheme.onTertiaryContainer
+                            val highlightedText = remember(searchQuery, message, highlightColor, highlightTextColor) {
                                 val fullText = message.toText().trim().ifBlank { "[...]" }
                                 val messageText = extractMatchingSnippet(
                                     text = fullText,
@@ -696,7 +705,8 @@ private fun ChatListPreview(
                                 buildHighlightedText(
                                     text = messageText,
                                     query = searchQuery,
-                                    highlightColor = highlightColor
+                                    highlightColor = highlightColor,
+                                    highlightTextColor = highlightTextColor,
                                 )
                             }
                             Text(

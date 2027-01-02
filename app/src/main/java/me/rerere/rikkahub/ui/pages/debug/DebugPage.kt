@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.debug
 
+import me.rerere.rikkahub.ui.context.showMood
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -184,9 +186,9 @@ private fun MainPage(vm: DebugVM) {
         val toaster = LocalToaster.current
         Button(
             onClick = {
-                toaster.show("测试 ${counter++}")
-                toaster.show("测试 ${counter++}", type = ToastType.Info)
-                toaster.show("测试 ${counter++}", type = ToastType.Error)
+                toaster.showMood("测试 ${counter++}")
+                toaster.showMood("测试 ${counter++}", type = ToastType.Info)
+                toaster.showMood("测试 ${counter++}", type = ToastType.Error)
             }
         ) {
             Text("toast")
@@ -227,7 +229,7 @@ private fun MainPage(vm: DebugVM) {
         Button(
             onClick = {
                 vm.createOversizedConversation(30)
-                toaster.show("正在创建 30MB 超大对话...")
+                toaster.showMood("正在创建 30MB 超大对话...")
             }
         ) {
             Text("创建超大对话 (30MB)")
@@ -236,7 +238,7 @@ private fun MainPage(vm: DebugVM) {
         Button(
             onClick = {
                 vm.createConversationWithMessages(1024)
-                toaster.show("正在创建 1024 条消息对话...")
+                toaster.showMood("正在创建 1024 条消息对话...")
             }
         ) {
             Text("创建 1024 个消息的聊天")

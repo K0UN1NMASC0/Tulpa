@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.extensions
 
+import me.rerere.rikkahub.ui.context.showMood
+
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Book01
 import me.rerere.hugeicons.stroke.ArrowDown01
@@ -192,9 +194,9 @@ private fun ModeInjectionTab(
     val importer = rememberImporter(ModeInjectionSerializer) { result ->
         result.onSuccess { imported ->
             onUpdate(currentModeInjections + imported)
-            toaster.show(importSuccessMsg)
+            toaster.showMood(importSuccessMsg)
         }.onFailure { error ->
-            toaster.show(importFailedMsg.format(error.message))
+            toaster.showMood(importFailedMsg.format(error.message))
         }
     }
 
@@ -604,9 +606,9 @@ private fun LorebookTab(
     val importer = rememberImporter(LorebookSerializer) { result ->
         result.onSuccess { imported ->
             onUpdate(currentLorebooks + imported)
-            toaster.show(importSuccessMsg)
+            toaster.showMood(importSuccessMsg)
         }.onFailure { error ->
-            toaster.show(importFailedMsg.format(error.message))
+            toaster.showMood(importFailedMsg.format(error.message))
         }
     }
 

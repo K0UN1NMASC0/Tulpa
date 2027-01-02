@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.setting
 
+import me.rerere.rikkahub.ui.context.showMood
+
 import android.content.Context
 import android.graphics.Typeface
 import android.net.Uri
@@ -17,6 +19,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
@@ -46,6 +50,7 @@ import me.rerere.hugeicons.stroke.FileImport
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.datastore.ChatFontFamily
 import me.rerere.rikkahub.data.datastore.DisplaySetting
+import me.rerere.rikkahub.data.datastore.normalizedReplyBubbleSpacing
 import me.rerere.rikkahub.data.files.FileFolders
 import me.rerere.rikkahub.data.files.FileUtils
 import me.rerere.rikkahub.ui.components.nav.BackButton
@@ -58,6 +63,7 @@ import me.rerere.rikkahub.ui.theme.rememberChatFontFamily
 import me.rerere.rikkahub.utils.plus
 import org.koin.androidx.compose.koinViewModel
 import java.io.File
+import kotlin.math.roundToInt
 
 @Composable
 fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
@@ -92,9 +98,9 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
                         chatCustomFontName = importedFont.displayName,
                     )
                 )
-                toaster.show(importSuccessMsg, type = ToastType.Success)
+                toaster.showMood(importSuccessMsg, type = ToastType.Success)
             }.onFailure { error ->
-                toaster.show(importFailedMsg.format(error.message.orEmpty()), type = ToastType.Error)
+                toaster.showMood(importFailedMsg.format(error.message.orEmpty()), type = ToastType.Error)
             }
         }
     }
@@ -152,15 +158,51 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
                         },
                     )
                     item(
-                        headlineContent = { Text(stringResource(R.string.setting_display_page_show_assistant_bubble_title)) },
-                        supportingContent = { Text(stringResource(R.string.setting_display_page_show_assistant_bubble_desc)) },
+                        headlineContent = { Text("多气泡分条") },
+                        supportingContent = { Text("按回复里的自然换行拆成多个气泡；原文、细分隔线和译文留在同一个气泡内。只对开启后新收到的回复生效。") },
                         trailingContent = {
                             Switch(
-                                checked = displaySetting.showAssistantBubble,
-                                onCheckedChange = {
-                                    updateDisplaySetting(displaySetting.copy(showAssistantBubble = it))
+                                checked = displaySetting.replyBubbleSplitEnabled,
+                                onCheckedChange = { enabled ->
+                                    updateDisplaySetting(
+                                        displaySetting.copy(
+                                            replyBubbleSplitEnabled = enabled,
+                                            replyBubbleSplitSinceMs = if (enabled) System.currentTimeMillis() else 0L,
+                                        )
+                                    )
                                 }
                             )
+                        },
+                    )
+                    item(
+                        headlineContent = { Text("气泡间距") },
+                        supportingContent = {
+                            val spacing = displaySetting.normalizedReplyBubbleSpacing()
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("多气泡分条时，相邻气泡之间的垂直间距")
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Slider(
+                                        value = spacing.toFloat(),
+                                        onValueChange = {
+                                            updateDisplaySetting(
+                                                displaySetting.copy(
+                                                    replyBubbleSpacing = it.roundToInt()
+                                                )
+                                            )
+                                        },
+                                        valueRange = DisplaySetting.MIN_REPLY_BUBBLE_SPACING_DP.toFloat()..
+                                            DisplaySetting.MAX_REPLY_BUBBLE_SPACING_DP.toFloat(),
+                                        steps = DisplaySetting.MAX_REPLY_BUBBLE_SPACING_DP -
+                                            DisplaySetting.MIN_REPLY_BUBBLE_SPACING_DP - 1,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(text = "$spacing dp")
+                                }
+                            }
                         },
                     )
                     item(

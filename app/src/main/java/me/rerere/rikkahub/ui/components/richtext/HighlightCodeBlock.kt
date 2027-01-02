@@ -99,8 +99,9 @@ fun HighlightCodeBlock(
         lineHeight = 16.sp,
     ),
 ) {
-    val darkMode = LocalDarkMode.current
-    val colorPalette = if (darkMode) AtomOneDarkPalette else AtomOneLightPalette
+    // 代码块底色固定为深色，语法配色也必须固定用深色调色板；
+    // 否则浅色主题下会把 Atom One Light 的深色字叠在深色底上，几乎看不清。
+    val colorPalette = AtomOneDarkPalette
     val scrollState = rememberScrollState()
     val clipboardManager = LocalClipboard.current
     val scope = rememberCoroutineScope()
