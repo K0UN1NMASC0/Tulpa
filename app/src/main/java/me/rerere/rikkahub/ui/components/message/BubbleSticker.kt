@@ -30,6 +30,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -145,6 +146,9 @@ internal fun EditableBubbleStickerFrame(
     val density = LocalDensity.current
     val accent = MaterialTheme.colorScheme.primary
     var bubbleSize by remember { mutableStateOf(IntSize.Zero) }
+    // 拖动过程只改这一份本地像素位移；不再每次移动都写回设置，避免整页重组和坐标取整抖动。
+    var dragTranslation by remember(side) { mutableStateOf(Offset.Zero) }
+    var dragStart by remember(side) { mutableStateOf<BubbleStickerConfig?>(null) }
     val currentSticker by rememberUpdatedState(sticker.normalized())
     val currentOnChange by rememberUpdatedState(onChange)
     val currentOnSelect by rememberUpdatedState(onSelect)
@@ -181,6 +185,10 @@ internal fun EditableBubbleStickerFrame(
                         y = centerY - stickerSize / 2 - 4.dp,
                     )
                     .size(stickerSize + 8.dp)
+                    .graphicsLayer {
+                        translationX = dragTranslation.x
+                        translationY = dragTranslation.y
+                    }
                     .then(
                         if (selected) {
                             Modifier.drawBehind {
@@ -205,15 +213,42 @@ internal fun EditableBubbleStickerFrame(
                     .pointerInput(side, bubbleSize) {
                         detectStickerTapOrDrag(
                             onTap = { currentOnSelect(side) },
-                            onDragStart = { currentOnSelect(side) },
+                            onDragStart = {
+                                currentOnSelect(side)
+                                dragStart = currentSticker
+                                dragTranslation = Offset.Zero
+                            },
                             onDrag = { delta ->
-                                val config = currentSticker
-                                val nextX = config.xFraction + (if (side == BubbleSide.USER) -delta.x else delta.x) / widthPx
-                                val nextY = config.yFraction + delta.y / heightPx
-                                currentOnChange(
-                                    side,
-                                    config.copy(xFraction = nextX, yFraction = nextY).normalized(),
-                                )
+                                dragTranslation += delta
+                            },
+                            onDragEnd = {
+                                val config = dragStart
+                                if (config != null && dragTranslation != Offset.Zero) {
+                                    val nextX = config.xFraction +
+                                        (if (side == BubbleSide.USER) -dragTranslation.x else dragTranslation.x) / widthPx
+                                    val nextY = config.yFraction + dragTranslation.y / heightPx
+                                    currentOnChange(
+                                        side,
+                                        config.copy(xFraction = nextX, yFraction = nextY).normalized(),
+                                    )
+                                }
+                                dragStart = null
+                                dragTranslation = Offset.Zero
+                            },
+                            onDragCancel = {
+                                // 手势被系统打断时也把已经拖到的位置落盘，避免松手后弹回。
+                                val config = dragStart
+                                if (config != null && dragTranslation != Offset.Zero) {
+                                    val nextX = config.xFraction +
+                                        (if (side == BubbleSide.USER) -dragTranslation.x else dragTranslation.x) / widthPx
+                                    val nextY = config.yFraction + dragTranslation.y / heightPx
+                                    currentOnChange(
+                                        side,
+                                        config.copy(xFraction = nextX, yFraction = nextY).normalized(),
+                                    )
+                                }
+                                dragStart = null
+                                dragTranslation = Offset.Zero
                             },
                         )
                     }
@@ -247,6 +282,8 @@ private suspend fun PointerInputScope.detectStickerTapOrDrag(
     onTap: () -> Unit,
     onDragStart: () -> Unit,
     onDrag: (Offset) -> Unit,
+    onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit,
 ) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
@@ -254,17 +291,24 @@ private suspend fun PointerInputScope.detectStickerTapOrDrag(
         var last = down.position
         while (true) {
             val event = awaitPointerEvent()
-            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            val change = event.changes.firstOrNull { it.id == down.id } ?: run {
+                if (dragging) onDragCancel()
+                break
+            }
             if (!change.pressed) {
                 if (!dragging) {
                     change.consume()
                     onTap()
                 } else {
                     change.consume()
+                    onDragEnd()
                 }
                 break
             }
-            if (change.isConsumed) break
+            if (change.isConsumed) {
+                if (dragging) onDragCancel()
+                break
+            }
             if (!dragging) {
                 if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) {
                     dragging = true

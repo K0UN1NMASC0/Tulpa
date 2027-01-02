@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -60,8 +61,10 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.LinkAnnotation
@@ -70,6 +73,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastAll
 import androidx.compose.ui.util.fastForEach
@@ -124,7 +128,10 @@ import me.rerere.rikkahub.utils.StickerTags
 import me.rerere.rikkahub.utils.TranslationLineSplitter
 import me.rerere.rikkahub.utils.openUrl
 import me.rerere.rikkahub.utils.urlDecode
+import me.rerere.rikkahub.utils.writeClipboardText
+import me.rerere.rikkahub.utils.copyMessageToClipboard
 import java.util.Locale
+import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import androidx.compose.foundation.BorderStroke
 import coil3.compose.AsyncImage
@@ -178,30 +185,65 @@ fun ChatMessage(
     var bubbleBounce by remember { mutableStateOf<BubbleBounce?>(null) }
     var bounceNonce by remember { mutableIntStateOf(0) }
     val bubbleBounds = remember { mutableMapOf<Int, Rect>() }
+    val bubbleContents = remember { mutableMapOf<Int, String>() }
+    var pressedBubbleText by remember { mutableStateOf<String?>(null) }
+    var menuAnchor by remember { mutableStateOf<Offset?>(null) }
     var chatCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val navController = LocalNavController.current
     val context = LocalContext.current
+    val rootView = LocalView.current
     val colorScheme = MaterialTheme.colorScheme
-    Column(
+    val showActions = if (lastMessage) {
+        !loading
+    } else {
+        message.parts.isEmptyUIMessage().not()
+    }
+
+    // 把操作菜单锚定到被长按的气泡附近：靠上时弹在气泡下方，靠下时弹在上方
+    fun openMessageActions(bubbleKey: Int?, pressOffset: Offset?) {
+        val origin = chatCoordinates?.positionInRoot()
+        val bounds = bubbleKey?.let { bubbleBounds[it] }
+        menuAnchor = if (bounds != null && origin != null) {
+            val localRect = bounds.translate(-origin.x, -origin.y)
+            val screenHeight = rootView.rootView.height.toFloat().takeIf { it > 0f }
+            val preferAbove = screenHeight != null &&
+                origin.y + localRect.bottom > screenHeight * 0.55f
+            Offset(
+                x = localRect.left.coerceAtLeast(0f),
+                y = (if (preferAbove) localRect.top else localRect.bottom).coerceAtLeast(0f),
+            )
+        } else if (pressOffset != null) {
+            pressOffset
+        } else {
+            Offset(24f, 160f)
+        }
+        pressedBubbleText = bubbleKey?.let { bubbleContents[it] }
+        showActionsMenu = true
+    }
+
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .onGloballyPositioned { chatCoordinates = it }
             .pointerInput(message, readOnly) {
                 detectTapGestures(onLongPress = { pressOffset ->
                     if (!readOnly) {
-                        showActionsMenu = true
                         // 长按落在哪个气泡上，就只让那一个气泡回弹
                         val rootPoint = chatCoordinates?.localToRoot(pressOffset)
                         val hitKey = rootPoint?.let { point ->
                             bubbleBounds.entries.lastOrNull { it.value.contains(point) }?.key
                         }
+                        openMessageActions(hitKey, pressOffset)
                         if (hitKey != null) {
                             bounceNonce += 1
                             bubbleBounce = BubbleBounce(hitKey, bounceNonce)
                         }
                     }
                 })
-            },
+            }
+    ) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = if (message.role == MessageRole.USER) Alignment.End else Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -244,10 +286,16 @@ fun ChatMessage(
                 onToolApproval = if (readOnly) null else onToolApproval,
                 onToolAnswer = if (readOnly) null else onToolAnswer,
                 onUserMessageClick = if (message.role == MessageRole.USER && !readOnly) onEdit else null,
-                onLongPressMessage = if (readOnly) null else ({ showActionsMenu = true }),
+                onLongPressMessage = if (readOnly) null else ({ bubbleKey ->
+                    openMessageActions(bubbleKey, null)
+                }),
                 bubbleBounce = bubbleBounce,
                 onBubbleBoundsChanged = { bubbleKey, bounds -> bubbleBounds[bubbleKey] = bounds },
-                onBubbleDisposed = { bubbleKey -> bubbleBounds.remove(bubbleKey) },
+                onBubbleDisposed = { bubbleKey ->
+                    bubbleBounds.remove(bubbleKey)
+                    bubbleContents.remove(bubbleKey)
+                },
+                onBubbleContentChanged = { bubbleKey, text -> bubbleContents[bubbleKey] = text },
             )
 
 
@@ -275,34 +323,6 @@ fun ChatMessage(
             }
         }
 
-        val showActions = if (lastMessage) {
-            !loading
-        } else {
-            message.parts.isEmptyUIMessage().not()
-        }
-
-        DropdownMenu(
-            expanded = !readOnly && showActions && showActionsMenu,
-            onDismissRequest = { showActionsMenu = false },
-            shape = RoundedCornerShape(20.dp),
-        ) {
-            Column(modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)) {
-                ChatMessageActionButtons(
-                    message = message,
-                    onRegenerate = onRegenerate,
-                    node = node,
-                    onUpdate = onUpdate,
-                    onEdit = onEdit,
-                    onOpenActionSheet = {
-                        showActionsMenu = false
-                        showActionsSheet = true
-                    },
-                    isFavorite = isFavorite,
-                    onToggleFavorite = onToggleFavorite,
-                )
-            }
-        }
-
         EditedFilesList(
             parts = message.parts,
             assistant = assistant,
@@ -312,6 +332,45 @@ fun ChatMessage(
             ChatMessageNerdLine(message = message)
         }
 
+    }
+    val anchor = menuAnchor
+    if (anchor != null) {
+        Box(
+            modifier = Modifier.offset {
+                IntOffset(anchor.x.roundToInt(), anchor.y.roundToInt())
+            }
+        ) {
+            DropdownMenu(
+                expanded = !readOnly && showActions && showActionsMenu,
+                onDismissRequest = { showActionsMenu = false },
+                shape = RoundedCornerShape(20.dp),
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)) {
+                    ChatMessageActionButtons(
+                        message = message,
+                        onRegenerate = onRegenerate,
+                        node = node,
+                        onUpdate = onUpdate,
+                        onEdit = onEdit,
+                        onOpenActionSheet = {
+                            showActionsMenu = false
+                            showActionsSheet = true
+                        },
+                        isFavorite = isFavorite,
+                        onToggleFavorite = onToggleFavorite,
+                        onCopyBubble = {
+                            val bubbleText = pressedBubbleText
+                            if (!bubbleText.isNullOrEmpty()) {
+                                context.writeClipboardText(bubbleText)
+                            } else {
+                                context.copyMessageToClipboard(message)
+                            }
+                        },
+                    )
+                }
+            }
+        }
+    }
     }
     if (showActionsSheet) {
         ChatMessageActionsSheet(
@@ -372,10 +431,11 @@ private fun MessagePartsBlock(
     onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
     onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
     onUserMessageClick: (() -> Unit)? = null,
-    onLongPressMessage: (() -> Unit)? = null,
+    onLongPressMessage: ((Int?) -> Unit)? = null,
     bubbleBounce: BubbleBounce? = null,
     onBubbleBoundsChanged: (Int, Rect) -> Unit = { _, _ -> },
     onBubbleDisposed: (Int) -> Unit = {},
+    onBubbleContentChanged: (Int, String) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     val offlineChat = LocalOfflineChat.current
@@ -530,8 +590,10 @@ private fun MessagePartsBlock(
                         }
                         val textContent = @Composable {
                             if (role == MessageRole.USER) {
+                                val userBubbleKey = block.index * 1000
+                                SideEffect { onBubbleContentChanged(userBubbleKey, part.text) }
                                 BubbleJelly(
-                                    bubbleKey = block.index * 1000,
+                                    bubbleKey = userBubbleKey,
                                     bounce = bubbleBounce,
                                     onBoundsChanged = onBubbleBoundsChanged,
                                     onDisposed = onBubbleDisposed,
@@ -547,7 +609,7 @@ private fun MessagePartsBlock(
                                         textStyle = userTextStyle,
                                         handleClickCitation = handleClickCitation,
                                         onClick = { onUserMessageClick?.invoke() },
-                                        onLongClick = { onLongPressMessage?.invoke() },
+                                        onLongClick = { onLongPressMessage?.invoke(userBubbleKey) },
                                     )
                                 }
                             } else {
@@ -624,6 +686,12 @@ private fun MessagePartsBlock(
                                             Spacer(modifier = Modifier.height(gap.dp))
                                         }
                                         val bubbleKey = block.index * 1000 + segmentIndex
+                                        val bubbleCopyText = if (segment.translation.isNullOrBlank()) {
+                                            segment.original
+                                        } else {
+                                            segment.original + "\n\n" + segment.translation
+                                        }
+                                        SideEffect { onBubbleContentChanged(bubbleKey, bubbleCopyText) }
                                         BubblePopIn(
                                             index = segmentIndex,
                                             animate = popAnimate,

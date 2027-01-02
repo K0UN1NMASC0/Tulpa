@@ -367,18 +367,6 @@ fun ChatDrawerContent(
 
                 DrawerAction(
                     icon = {
-                        Icon(HugeIcons.ChartColumn, "统计数据")
-                    },
-                    label = {
-                        Text("统计数据")
-                    },
-                    onClick = {
-                        navController.navigate(Screen.Stats)
-                    },
-                )
-
-                DrawerAction(
-                    icon = {
                         Icon(HugeIcons.Voice, "Koun语音")
                     },
                     label = {
@@ -386,6 +374,18 @@ fun ChatDrawerContent(
                     },
                     onClick = {
                         navController.navigate(Screen.VoiceArchive)
+                    },
+                )
+
+                DrawerAction(
+                    icon = {
+                        Icon(HugeIcons.ChartColumn, "统计数据")
+                    },
+                    label = {
+                        Text("统计数据")
+                    },
+                    onClick = {
+                        navController.navigate(Screen.Stats)
                     },
                 )
 

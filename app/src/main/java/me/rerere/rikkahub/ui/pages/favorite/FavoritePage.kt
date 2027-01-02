@@ -400,7 +400,7 @@ private fun FavoriteHeader(count: Int, onBack: () -> Unit) {
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "已收藏 $count 条 · 只与你分享",
+                text = "已收藏 $count 条",
                 color = FavoriteLook.InkFaint,
                 fontFamily = FavoriteLook.Sans,
                 fontSize = 12.sp,
@@ -571,7 +571,7 @@ private fun FavoriteSearchField(
 }
 
 @Composable
-private fun FavoritePill(
+internal fun FavoritePill(
     text: String,
     selected: Boolean = false,
     icon: ImageVector? = null,
@@ -619,7 +619,7 @@ private fun FavoritePill(
 }
 
 @Composable
-private fun GroupHeader(windowName: String, count: Int) {
+internal fun GroupHeader(windowName: String, count: Int, countUnit: String = "篇") {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -647,7 +647,7 @@ private fun GroupHeader(windowName: String, count: Int) {
             )
             Spacer(Modifier.width(10.dp))
             Text(
-                text = "$count 篇",
+                text = "$count $countUnit",
                 color = FavoriteLook.InkFaint,
                 fontFamily = FavoriteLook.Mono,
                 fontSize = 10.5.sp,

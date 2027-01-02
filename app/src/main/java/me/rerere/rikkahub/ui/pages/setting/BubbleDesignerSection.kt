@@ -1,13 +1,18 @@
 package me.rerere.rikkahub.ui.pages.setting
 
+import android.graphics.Color as AndroidColor
 import me.rerere.rikkahub.ui.context.showMood
 import me.rerere.rikkahub.ui.context.withUiMood
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,10 +56,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -176,6 +187,8 @@ internal fun BubbleDesignerSection(
     var selectedBarPart by remember { mutableStateOf(InputBarPart.SURFACE) }
     var selectedBarField by remember { mutableStateOf(InputBarColorField.BACKGROUND) }
     var pendingImportSide by remember { mutableStateOf<BubbleSide?>(null) }
+    // 颜色弹窗拖动取色时只把临时配色喂给预览，确认后才真正写入设置，取消即可原样返回。
+    var previewBubbleConfig by remember { mutableStateOf<BubbleColorConfig?>(null) }
     val toaster = LocalToaster.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -257,6 +270,10 @@ internal fun BubbleDesignerSection(
         )
     }
 
+    fun updateSavedColors(colors: List<Long>) {
+        onDisplaySettingChange(displaySetting.copy(savedBubbleColors = colors))
+    }
+
     val launchStickerPicker = rememberGalleryImagePicker { uri ->
         val side = pendingImportSide
         pendingImportSide = null
@@ -329,7 +346,8 @@ internal fun BubbleDesignerSection(
             }
 
             BubbleLivePreview(
-                displaySetting = displaySetting,
+                displaySetting = previewBubbleConfig?.let { displaySetting.copy(bubbleColorConfig = it) }
+                    ?: displaySetting,
                 settings = settings,
                 selectedSide = selectedSide,
                 onSelectSide = { selectedSide = it },
@@ -350,6 +368,8 @@ internal fun BubbleDesignerSection(
                 onSelectField = { selectedBarField = it },
                 onColorChange = { updateBarColor(it) },
                 onReset = { resetBarColors() },
+                savedColors = displaySetting.savedBubbleColors,
+                onSavedColorsChange = { updateSavedColors(it) },
             )
             selectedSide?.let { side ->
                 val selectedSticker = config.stickerFor(side)
@@ -529,9 +549,22 @@ internal fun BubbleDesignerSection(
         BubbleColorDialog(
             target = target,
             initial = config.colorValue(target),
-            onDismiss = { editingTarget = null },
+            savedColors = displaySetting.savedBubbleColors,
+            onSavedColorsChange = { updateSavedColors(it) },
+            onPreview = { value ->
+                val base = previewBubbleConfig ?: config.materializedForEditing()
+                previewBubbleConfig = base.withColorValue(target, value).copy(
+                    presetId = config.presetId,
+                    enabled = true,
+                )
+            },
+            onDismiss = {
+                previewBubbleConfig = null
+                editingTarget = null
+            },
             onConfirm = { value ->
                 updateBubbleStyle { it.withColorValue(target, value) }
+                previewBubbleConfig = null
                 editingTarget = null
             },
         )
@@ -960,6 +993,8 @@ private fun InputBarPaletteEditor(
     partColors: InputBarButtonColors,
     activeField: InputBarColorField,
     activeColor: Long,
+    savedColors: List<Long>,
+    onSavedColorsChange: (List<Long>) -> Unit,
     onSelectPart: (InputBarPart) -> Unit,
     onSelectField: (InputBarColorField) -> Unit,
     onColorChange: (Long) -> Unit,
@@ -1036,6 +1071,8 @@ private fun InputBarPaletteEditor(
         InputBarInlineColorPicker(
             initial = activeColor,
             resetKey = "${selectedPart.name}-${activeField.name}",
+            savedColors = savedColors,
+            onSavedColorsChange = onSavedColorsChange,
             onColorChange = onColorChange,
         )
     }
@@ -1081,36 +1118,317 @@ private fun InputBarColorFieldChip(
     }
 }
 
+private const val PICKER_FALLBACK_COLOR = 0xFFF4CFDBL
+private const val MAX_SAVED_BUBBLE_COLORS = 12
+
+private val hueGradient = listOf(
+    Color(0xFFFF0000), Color(0xFFFFFF00), Color(0xFF00FF00), Color(0xFF00FFFF),
+    Color(0xFF0000FF), Color(0xFFFF00FF), Color(0xFFFF0000),
+)
+
+private fun colorHsv(color: Long): FloatArray {
+    val hsv = FloatArray(3)
+    AndroidColor.colorToHSV(color.toInt(), hsv)
+    return hsv
+}
+
+/** 取色器的临时状态；只有确认/实时回调时才把颜色写回设置。 */
+private class ColorPickerState(initial: Long) {
+    private val startHsv = colorHsv(initial)
+    var hue by mutableStateOf(startHsv[0])
+    var saturation by mutableStateOf(startHsv[1])
+    var value by mutableStateOf(startHsv[2])
+    var hex by mutableStateOf(bubbleColorToHex(initial))
+    var expanded by mutableStateOf(false)
+
+    fun hsvColor(): Long = AndroidColor.HSVToColor(floatArrayOf(hue, saturation, value)).toLong() and 0xFFFFFFFFL
+
+    /** 从完整 RGB 色值同步三个取色分量和色号输入；用于色板/已保存颜色/恢复默认。 */
+    fun syncFromColor(color: Long) {
+        val hsv = colorHsv(color)
+        hue = hsv[0]
+        saturation = hsv[1]
+        value = hsv[2]
+        hex = bubbleColorToHex(color)
+    }
+
+    /** 从取色方块/色相条生成颜色，不回读 HSV，避免灰度时丢失色相。 */
+    fun emitHsv(): Long {
+        val color = hsvColor()
+        hex = bubbleColorToHex(color)
+        return color
+    }
+
+    /** 手动输入色号时同步 HSV；输入未完成返回 null。 */
+    fun updateHex(input: String): Long? {
+        hex = input.uppercase()
+        val parsed = parseBubbleColorHex(hex) ?: return null
+        syncFromColor(parsed)
+        return parsed
+    }
+}
+
+private suspend fun PointerInputScope.trackColorDrag(onPosition: (Offset, androidx.compose.ui.unit.IntSize) -> Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        onPosition(down.position, size)
+        down.consume()
+        while (true) {
+            val event = awaitPointerEvent()
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            if (!change.pressed) break
+            onPosition(change.position, size)
+            change.consume()
+        }
+    }
+}
+
+@Composable
+private fun HsvColorPicker(
+    hue: Float,
+    saturation: Float,
+    value: Float,
+    onHueChange: (Float) -> Unit,
+    onSaturationValueChange: (Float, Float) -> Unit,
+) {
+    val currentOnHueChange by rememberUpdatedState(onHueChange)
+    val currentOnSaturationValueChange by rememberUpdatedState(onSaturationValueChange)
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(168.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .pointerInput(Unit) {
+                    trackColorDrag { position, canvas ->
+                        val width = canvas.width.toFloat().coerceAtLeast(1f)
+                        val height = canvas.height.toFloat().coerceAtLeast(1f)
+                        currentOnSaturationValueChange(
+                            (position.x / width).coerceIn(0f, 1f),
+                            (1f - position.y / height).coerceIn(0f, 1f),
+                        )
+                    }
+                }
+                .drawBehind {
+                    val pure = Color(AndroidColor.HSVToColor(floatArrayOf(hue, 1f, 1f)))
+                    drawRect(Brush.horizontalGradient(listOf(Color.White, pure)))
+                    drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black)))
+                    val marker = Offset(
+                        size.width * saturation.coerceIn(0f, 1f),
+                        size.height * (1f - value.coerceIn(0f, 1f)),
+                    )
+                    drawCircle(Color.Black.copy(alpha = 0.35f), 8.5.dp.toPx(), marker, style = Stroke(1.dp.toPx()))
+                    drawCircle(Color.White, 7.dp.toPx(), marker, style = Stroke(2.dp.toPx()))
+                },
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(20.dp)
+                .clip(RoundedCornerShape(50))
+                .pointerInput(Unit) {
+                    trackColorDrag { position, canvas ->
+                        val width = canvas.width.toFloat().coerceAtLeast(1f)
+                        currentOnHueChange((position.x / width).coerceIn(0f, 1f) * 360f)
+                    }
+                }
+                .drawBehind {
+                    drawRect(Brush.horizontalGradient(hueGradient))
+                    val x = size.width * (hue.coerceIn(0f, 360f) / 360f)
+                    val center = Offset(x, size.height / 2f)
+                    drawCircle(Color.Black.copy(alpha = 0.25f), 7.dp.toPx(), center, style = Stroke(1.dp.toPx()))
+                    drawCircle(Color.White, 6.dp.toPx(), center)
+                },
+        )
+    }
+}
+
+@Composable
+@OptIn(ExperimentalFoundationApi::class)
+private fun ColorSwatchDot(
+    color: Long,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+) {
+    val interaction = if (onLongClick != null) {
+        Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+    } else {
+        Modifier.clickable(onClick = onClick)
+    }
+    Box(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(Color(color.toInt()))
+            .then(
+                if (selected) {
+                    Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), CircleShape)
+                } else {
+                    Modifier
+                }
+            )
+            .then(interaction),
+    )
+}
+
+@Composable
+private fun ColorSwatchRows(
+    colors: List<Long>,
+    selected: Long?,
+    columns: Int = 6,
+    onPick: (Long) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        colors.chunked(columns).forEach { row ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                row.forEach { color ->
+                    ColorSwatchDot(
+                        color = color,
+                        selected = selected == color,
+                        onClick = { onPick(color) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .aspectRatio(1f),
+                    )
+                }
+                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavedColorsSection(
+    savedColors: List<Long>,
+    currentColor: Long?,
+    onApply: (Long) -> Unit,
+    onRemove: (Long) -> Unit,
+    onSaveCurrent: (Long) -> Unit,
+) {
+    val saved = savedColors.filter { it != 0L }.distinct().take(MAX_SAVED_BUBBLE_COLORS)
+    val alreadySaved = currentColor != null && currentColor in saved
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "已保存颜色",
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = { currentColor?.let(onSaveCurrent) },
+                enabled = currentColor != null && !alreadySaved,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+            ) {
+                Text(
+                    text = if (alreadySaved) "已保存" else "保存当前色",
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+        }
+        val slots: List<Long?> = saved + List(MAX_SAVED_BUBBLE_COLORS - saved.size) { null }
+        slots.chunked(6).forEach { row ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                row.forEach { color ->
+                    if (color != null) {
+                        ColorSwatchDot(
+                            color = color,
+                            selected = currentColor == color,
+                            onClick = { onApply(color) },
+                            onLongClick = { onRemove(color) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .aspectRatio(1f),
+                        )
+                    } else {
+                        Spacer(
+                            Modifier
+                                .weight(1f)
+                                .aspectRatio(1f)
+                        )
+                    }
+                }
+            }
+        }
+        if (saved.isNotEmpty()) {
+            Text(
+                text = "长按已保存的圆点可删除",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+            )
+        }
+    }
+}
+
 @Composable
 private fun InputBarInlineColorPicker(
     initial: Long,
     resetKey: String,
+    savedColors: List<Long>,
+    onSavedColorsChange: (List<Long>) -> Unit,
     onColorChange: (Long) -> Unit,
 ) {
-    var hex by remember(resetKey, initial) { mutableStateOf(bubbleColorToHex(initial)) }
-    val parsed = parseBubbleColorHex(hex)
+    val picker = remember(resetKey) { ColorPickerState(initial) }
+    val currentOnColorChange by rememberUpdatedState(onColorChange)
+    val currentOnSavedColorsChange by rememberUpdatedState(onSavedColorsChange)
+    val parsed = parseBubbleColorHex(picker.hex)
+    val previewColor = parsed?.let { Color(it.toInt()) } ?: Color(initial.toInt())
+
+    LaunchedEffect(initial) {
+        if (picker.hsvColor() != initial) picker.syncFromColor(initial)
+    }
+
+    fun saveCurrentColor(color: Long) {
+        val opaque = 0xFF000000L or (color and 0xFFFFFFL)
+        val next = (listOf(opaque) + savedColors.filterNot { it == opaque })
+            .distinct()
+            .take(MAX_SAVED_BUBBLE_COLORS)
+        currentOnSavedColorsChange(next)
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
                     .size(32.dp)
                     .clip(CircleShape)
-                    .background(Color(initial.toInt()))
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                    .background(previewColor)
+                    .clickable { picker.expanded = !picker.expanded },
             )
             Spacer(Modifier.width(10.dp))
             OutlinedTextField(
-                value = hex,
+                value = picker.hex,
                 onValueChange = { input ->
                     if (input.length <= 7) {
-                        hex = input.uppercase()
-                        parseBubbleColorHex(hex)?.let(onColorChange)
+                        picker.updateHex(input)?.let { currentOnColorChange(it) }
                     }
                 },
                 modifier = Modifier.weight(1f),
                 label = { Text("色号 #RRGGBB") },
                 singleLine = true,
                 isError = parsed == null,
+            )
+        }
+        if (picker.expanded) {
+            HsvColorPicker(
+                hue = picker.hue,
+                saturation = picker.saturation,
+                value = picker.value,
+                onHueChange = { hue ->
+                    picker.hue = hue
+                    currentOnColorChange(picker.emitHsv())
+                },
+                onSaturationValueChange = { saturation, value ->
+                    picker.saturation = saturation
+                    picker.value = value
+                    currentOnColorChange(picker.emitHsv())
+                },
             )
         }
         if (parsed == null) {
@@ -1120,34 +1438,25 @@ private fun InputBarInlineColorPicker(
                 color = MaterialTheme.colorScheme.error,
             )
         }
-        bubbleSwatches.chunked(6).forEach { row ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                row.forEach { color ->
-                    val selected = parsed == color
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .aspectRatio(1f)
-                            .clip(CircleShape)
-                            .background(Color(color.toInt()))
-                            .border(
-                                width = if (selected) 2.dp else 1.dp,
-                                color = if (selected) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.outlineVariant,
-                                shape = CircleShape,
-                            )
-                            .clickable {
-                                hex = bubbleColorToHex(color)
-                                onColorChange(color)
-                            },
-                    )
-                }
-                repeat(6 - row.size) { Spacer(Modifier.weight(1f)) }
-            }
-        }
+        SavedColorsSection(
+            savedColors = savedColors,
+            currentColor = parsed,
+            onApply = { color ->
+                picker.syncFromColor(color)
+                currentOnColorChange(color)
+            },
+            onRemove = { color -> currentOnSavedColorsChange(savedColors.filterNot { it == color }) },
+            onSaveCurrent = ::saveCurrentColor,
+        )
+        Text("常用颜色", style = MaterialTheme.typography.labelMedium)
+        ColorSwatchRows(
+            colors = bubbleSwatches,
+            selected = parsed,
+            onPick = { color ->
+                picker.syncFromColor(color)
+                currentOnColorChange(color)
+            },
+        )
     }
 }
 
@@ -1182,15 +1491,26 @@ private fun BubbleStyleSlider(
 private fun BubbleColorDialog(
     target: BubbleColorTarget,
     initial: Long,
+    savedColors: List<Long>,
+    onSavedColorsChange: (List<Long>) -> Unit,
+    onPreview: (Long) -> Unit,
     onDismiss: () -> Unit,
     onConfirm: (Long) -> Unit,
 ) {
-    var none by remember(target, initial) { mutableStateOf(target.canBeNone && initial == 0L) }
-    var hex by remember(target, initial) {
-        mutableStateOf(if (initial == 0L) "#F4CFDB" else bubbleColorToHex(initial))
+    val picker = remember(target) {
+        ColorPickerState(if (initial == 0L) PICKER_FALLBACK_COLOR else initial)
     }
-    val parsed = if (none) 0L else parseBubbleColorHex(hex)
-    val previewColor = parsed?.let { Color(it.toInt()) } ?: Color.Transparent
+    var none by remember(target) { mutableStateOf(target.canBeNone && initial == 0L) }
+    val parsed = if (none) null else parseBubbleColorHex(picker.hex)
+    val previewColor = if (none) Color.Transparent else parsed?.let { Color(it.toInt()) } ?: Color.Transparent
+
+    fun saveCurrentColor(color: Long) {
+        val opaque = 0xFF000000L or (color and 0xFFFFFFL)
+        val next = (listOf(opaque) + savedColors.filterNot { it == opaque })
+            .distinct()
+            .take(MAX_SAVED_BUBBLE_COLORS)
+        onSavedColorsChange(next)
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1211,15 +1531,15 @@ private fun BubbleColorDialog(
                             .size(44.dp)
                             .clip(CircleShape)
                             .background(previewColor)
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                            .clickable { picker.expanded = !picker.expanded }
                     )
                     Spacer(Modifier.width(12.dp))
                     OutlinedTextField(
-                        value = hex,
+                        value = picker.hex,
                         onValueChange = { input ->
                             if (input.length <= 7) {
-                                hex = input.uppercase()
                                 none = false
+                                picker.updateHex(input)?.let(onPreview)
                             }
                         },
                         modifier = Modifier.weight(1f),
@@ -1235,38 +1555,51 @@ private fun BubbleColorDialog(
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
-                Text("常用颜色", style = MaterialTheme.typography.labelMedium)
-                bubbleSwatches.chunked(6).forEach { row ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        row.forEach { color ->
-                            val selected = !none && parsed == color
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .aspectRatio(1f)
-                                    .clip(CircleShape)
-                                    .background(Color(color.toInt()))
-                                    .border(
-                                        width = if (selected) 2.dp else 1.dp,
-                                        color = if (selected) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.outlineVariant,
-                                        shape = CircleShape,
-                                    )
-                                    .clickable {
-                                        hex = bubbleColorToHex(color)
-                                        none = false
-                                    }
-                            )
-                        }
-                        repeat(6 - row.size) { Spacer(Modifier.weight(1f)) }
-                    }
+                if (picker.expanded) {
+                    HsvColorPicker(
+                        hue = picker.hue,
+                        saturation = picker.saturation,
+                        value = picker.value,
+                        onHueChange = { hue ->
+                            none = false
+                            picker.hue = hue
+                            onPreview(picker.emitHsv())
+                        },
+                        onSaturationValueChange = { saturation, value ->
+                            none = false
+                            picker.saturation = saturation
+                            picker.value = value
+                            onPreview(picker.emitHsv())
+                        },
+                    )
                 }
+                SavedColorsSection(
+                    savedColors = savedColors,
+                    currentColor = parsed,
+                    onApply = { color ->
+                        picker.syncFromColor(color)
+                        none = false
+                        onPreview(color)
+                    },
+                    onRemove = { color -> onSavedColorsChange(savedColors.filterNot { it == color }) },
+                    onSaveCurrent = ::saveCurrentColor,
+                )
+                Text("常用颜色", style = MaterialTheme.typography.labelMedium)
+                ColorSwatchRows(
+                    colors = bubbleSwatches,
+                    selected = parsed,
+                    onPick = { color ->
+                        picker.syncFromColor(color)
+                        none = false
+                        onPreview(color)
+                    },
+                )
                 if (target.canBeNone) {
                     OutlinedButton(
-                        onClick = { none = true },
+                        onClick = {
+                            none = true
+                            onPreview(0L)
+                        },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(if (none) "已选择：无边框" else "设为无边框")

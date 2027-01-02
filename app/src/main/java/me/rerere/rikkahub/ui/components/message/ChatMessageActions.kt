@@ -23,7 +23,6 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,25 +41,21 @@ import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Copy01
+import me.rerere.hugeicons.stroke.Copy02
 import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.hugeicons.stroke.Edit01
+import me.rerere.hugeicons.stroke.Favourite
 import me.rerere.hugeicons.stroke.FavouriteCircle
 import me.rerere.hugeicons.stroke.GitFork
 import me.rerere.hugeicons.stroke.MoreVertical
 import me.rerere.hugeicons.stroke.Refresh03
 import me.rerere.hugeicons.stroke.Share04
-import me.rerere.hugeicons.stroke.StopCircle
 import me.rerere.hugeicons.stroke.TextSelection
-import me.rerere.hugeicons.stroke.VolumeHigh
 import me.rerere.hugeicons.stroke.WebDesign01
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.model.MessageNode
 import me.rerere.rikkahub.ui.components.ui.RikkaConfirmDialog
-import me.rerere.rikkahub.ui.context.LocalSettings
-import me.rerere.rikkahub.ui.context.LocalTTSState
 import me.rerere.rikkahub.utils.copyMessageToClipboard
-import me.rerere.rikkahub.utils.extractQuotedContentAsText
-import me.rerere.rikkahub.utils.removeBracketedContent
 import me.rerere.rikkahub.utils.toLocalString
 import me.rerere.rikkahub.utils.toMessageTimeString
 
@@ -74,9 +69,9 @@ fun ColumnScope.ChatMessageActionButtons(
     onEdit: (() -> Unit)? = null,
     isFavorite: Boolean = false,
     onToggleFavorite: (() -> Unit)? = null,
+    onCopyBubble: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
-    val settings = LocalSettings.current
     var isPendingDelete by remember { mutableStateOf(false) }
     var showRegenerateConfirm by remember { mutableStateOf(false) }
 
@@ -101,7 +96,13 @@ fun ColumnScope.ChatMessageActionButtons(
                 contentDescription = stringResource(R.string.copy),
                 modifier = Modifier
                     .clip(CircleShape)
-                    .clickable { context.copyMessageToClipboard(message) }
+                    .clickable {
+                        if (onCopyBubble != null) {
+                            onCopyBubble()
+                        } else {
+                            context.copyMessageToClipboard(message)
+                        }
+                    }
                     .padding(8.dp)
                     .size(16.dp),
                 tint = actionIconColor
@@ -138,7 +139,7 @@ fun ColumnScope.ChatMessageActionButtons(
             )
         }
 
-        // 下层：上一次生成的文本（分支选择）- 三个点
+        // 下层：分支选择 - 复制全文 / 收藏 - 更多
         Row(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -150,44 +151,26 @@ fun ColumnScope.ChatMessageActionButtons(
             )
 
             if (message.role == MessageRole.ASSISTANT) {
-                val tts = LocalTTSState.current
-                val isSpeaking by tts.isSpeaking.collectAsState()
-                val isAvailable by tts.isAvailable.collectAsState()
                 Icon(
-                    imageVector = if (isSpeaking) HugeIcons.StopCircle else HugeIcons.VolumeHigh,
-                    contentDescription = stringResource(R.string.tts),
+                    imageVector = HugeIcons.Copy02,
+                    contentDescription = stringResource(R.string.copy_all),
                     modifier = Modifier
                         .clip(CircleShape)
                         .clickable(
-                            enabled = isAvailable,
                             interactionSource = remember { MutableInteractionSource() },
                             indication = LocalIndication.current,
-                            onClick = {
-                                if (!isSpeaking) {
-                                    val text = message.toText()
-                                    var textToSpeak = text
-                                    if (settings.displaySetting.ttsOnlyReadQuoted) {
-                                        textToSpeak = textToSpeak.extractQuotedContentAsText() ?: textToSpeak
-                                    }
-                                    if (settings.displaySetting.ttsOnlyReadOutsideBrackets) {
-                                        textToSpeak = textToSpeak.removeBracketedContent() ?: textToSpeak
-                                    }
-                                    tts.speak(textToSpeak)
-                                } else {
-                                    tts.stop()
-                                }
-                            }
+                            onClick = { context.copyMessageToClipboard(message) }
                         )
                         .padding(8.dp)
                         .size(16.dp),
-                    tint = if (isAvailable) actionIconColor else actionIconColor.copy(alpha = 0.38f)
+                    tint = actionIconColor
                 )
 
             }
 
             if (onToggleFavorite != null) {
                 Icon(
-                    imageVector = HugeIcons.FavouriteCircle,
+                    imageVector = HugeIcons.Favourite,
                     contentDescription = stringResource(
                         if (isFavorite) R.string.chat_message_remove_favorite
                         else R.string.chat_message_add_favorite
