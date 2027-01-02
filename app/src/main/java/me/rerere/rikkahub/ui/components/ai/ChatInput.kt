@@ -109,6 +109,7 @@ import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.FullScreen
 import me.rerere.hugeicons.stroke.Zap
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.data.datastore.DisplaySetting
 import me.rerere.rikkahub.data.datastore.GlassStyle
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.getCurrentAssistant
@@ -116,7 +117,11 @@ import me.rerere.rikkahub.data.datastore.getCurrentChatModel
 import me.rerere.rikkahub.data.datastore.getQuickMessagesOfAssistant
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.data.model.Assistant
+import me.rerere.rikkahub.data.model.InputBarButtonColors
+import me.rerere.rikkahub.data.model.InputBarPart
 import me.rerere.rikkahub.data.model.QuickMessage
+import me.rerere.rikkahub.data.model.buttonColors
+import me.rerere.rikkahub.data.model.toInputBarColorLong
 import me.rerere.rikkahub.ui.components.ai.completion.ChatCompletionContext
 import me.rerere.rikkahub.ui.components.ai.completion.ChatCompletionItem
 import me.rerere.rikkahub.ui.components.ai.completion.ChatCompletionList
@@ -162,7 +167,8 @@ fun ChatInput(
         settings.getQuickMessagesOfAssistant(assistant)
     }
     val darkTheme = LocalDarkMode.current
-    val hazeTintColor = if (darkTheme) OnlineInputPinkSurfaceDark else OnlineInputPinkSurfaceLight
+    val inputBarColors = settings.displaySetting.inputBarAppearance.colorsFor(darkTheme)
+    val hazeTintColor = Color(inputBarColors.surfaceColor.toInt())
     val isLiquid = !offlineChat && settings.displaySetting.glassStyle == GlassStyle.LIQUID
     val isBlur = !offlineChat && settings.displaySetting.glassStyle != GlassStyle.NONE
     // 玻璃强度：0 = 最通透，1 = 最浑厚。同时驱动 tint 透明度和模糊半径
@@ -327,7 +333,8 @@ fun ChatInput(
                         }
 
                         ActionIconButton(
-                            onClick = onMoreClick
+                            onClick = onMoreClick,
+                            part = InputBarPart.PLUS,
                         ) {
                             Icon(
                                 imageVector = HugeIcons.Add01,
@@ -391,7 +398,8 @@ fun ChatInput(
                                     when {
                                         loading -> MaterialTheme.colorScheme.errorContainer
                                         state.isEmpty() -> MaterialTheme.colorScheme.surfaceContainerHigh
-                                        else -> MaterialTheme.colorScheme.primary
+                                        else -> inputBarColors.send?.circleColor?.let { Color(it.toInt()) }
+                                            ?: MaterialTheme.colorScheme.primary
                                     }
                                 }
                                 val contentColor = if (offlineChat) {
@@ -404,7 +412,8 @@ fun ChatInput(
                                     when {
                                         loading -> MaterialTheme.colorScheme.onErrorContainer
                                         state.isEmpty() -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                                        else -> MaterialTheme.colorScheme.onPrimary
+                                        else -> inputBarColors.send?.iconColor?.let { Color(it.toInt()) }
+                                            ?: MaterialTheme.colorScheme.onPrimary
                                     }
                                 }
                                 Surface(
@@ -438,36 +447,30 @@ fun ChatInput(
     }
 }
 
-// 聊天底栏的新一版粉色：浅色是草莓奶昔粉，深色是同色系的暗玫粉；不跟随主题的灰调混色。
-private val OnlineInputPinkSurfaceLight = Color(0xFFFFE4EE)
-private val OnlineInputPinkSurfaceDark = Color(0xFF3B2730)
-private val OnlineInputPinkButtonLight = Color(0xFFF4AFC6)
-private val OnlineInputPinkButtonDark = Color(0xFF7A4056)
-private val OnlineInputPinkIconLight = Color(0xFF61273C)
-private val OnlineInputPinkIconDark = Color(0xFFFFD5E2)
-
 @Composable
 private fun ActionIconButton(
     onClick: () -> Unit,
+    part: InputBarPart,
     content: @Composable () -> Unit,
 ) {
     val offlineChat = LocalOfflineChat.current
     val darkTheme = LocalDarkMode.current
+    val onlineColors = LocalSettings.current.displaySetting.inputBarAppearance
+        .colorsFor(darkTheme)
+        .buttonColors(part) ?: InputBarButtonColors()
     Surface(
         onClick = onClick,
         modifier = Modifier.size(34.dp),
         shape = CircleShape,
         tonalElevation = 0.dp,
-        // 上一版的 34dp 圆形保持不变，只换成清晰但不抢眼的玫粉底、深玫图标，不再加描边。
+        // 34dp 圆形保持不变；颜色优先用用户在「美化」里调好的底栏配色，默认仍是粉色。
         color = when {
             offlineChat -> OfflineRosePalette.ActionFill
-            darkTheme -> OnlineInputPinkButtonDark
-            else -> OnlineInputPinkButtonLight
+            else -> Color(onlineColors.circleColor.toInt())
         },
         contentColor = when {
             offlineChat -> OfflineRosePalette.ActionIcon
-            darkTheme -> OnlineInputPinkIconDark
-            else -> OnlineInputPinkIconLight
+            else -> Color(onlineColors.iconColor.toInt())
         },
         border = if (offlineChat) BorderStroke(1.dp, OfflineRosePalette.ActionBorder) else null,
     ) {
@@ -758,7 +761,7 @@ private fun QuickMessageButton(
     state: ChatInputState,
 ) {
     var showPanel by remember { mutableStateOf(false) }
-    ActionIconButton(onClick = { showPanel = !showPanel }) {
+    ActionIconButton(onClick = { showPanel = !showPanel }, part = InputBarPart.CAT) {
         Icon(
             imageVector = TablerIcons.Cat,
             contentDescription = "表情包",
@@ -1053,7 +1056,7 @@ private fun ModelStarButton(
         providers = settings.providers,
         type = ModelType.CHAT,
     )
-    ActionIconButton(onClick = { state.open() }) {
+    ActionIconButton(onClick = { state.open() }, part = InputBarPart.STAR) {
         Icon(
             imageVector = TablerIcons.Sparkles,
             contentDescription = "模型切换",
@@ -1078,7 +1081,7 @@ private fun ToolOptionsButton(
 ) {
     var showSheet by remember { mutableStateOf(false) }
     val toaster = LocalToaster.current
-    ActionIconButton(onClick = { showSheet = true }) {
+    ActionIconButton(onClick = { showSheet = true }, part = InputBarPart.BULB) {
         Icon(
             imageVector = TablerIcons.Bulb,
             contentDescription = "联网与思考",
@@ -1127,6 +1130,156 @@ private fun ToolOptionsButton(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * 「美化」里使用的只读底栏预览：复用真实底栏的尺寸与配色，但只是静态展示，
+ * 不会创建真实输入状态、请求模型或打开任何面板。点圆钮可以选中对应部件去调色。
+ */
+@Composable
+internal fun ChatInputBarPreview(
+    displaySetting: DisplaySetting,
+    selectedPart: InputBarPart?,
+    onSelectPart: (InputBarPart) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val darkTheme = LocalDarkMode.current
+    val colors = displaySetting.inputBarAppearance.colorsFor(darkTheme)
+    val settings = LocalSettings.current
+    val assistant = settings.getCurrentAssistant()
+    val quickMessages = remember(settings.quickMessages, assistant.quickMessageIds) {
+        settings.getQuickMessagesOfAssistant(assistant)
+    }
+    val sendColors = colors.send ?: InputBarButtonColors(
+        circleColor = MaterialTheme.colorScheme.primary.toInputBarColorLong(),
+        iconColor = MaterialTheme.colorScheme.onPrimary.toInputBarColorLong(),
+    )
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.largeIncreased,
+        tonalElevation = 0.dp,
+        color = Color(colors.surfaceColor.toInt()),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .padding(horizontal = 16.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    text = stringResource(R.string.chat_input_placeholder),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (quickMessages.isNotEmpty()) {
+                        InputBarPreviewButton(
+                            colors = colors.cat,
+                            selected = selectedPart == InputBarPart.CAT,
+                            onClick = { onSelectPart(InputBarPart.CAT) },
+                        ) {
+                            Icon(
+                                imageVector = TablerIcons.Cat,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                    InputBarPreviewButton(
+                        colors = colors.star,
+                        selected = selectedPart == InputBarPart.STAR,
+                        onClick = { onSelectPart(InputBarPart.STAR) },
+                    ) {
+                        Icon(
+                            imageVector = TablerIcons.Sparkles,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    InputBarPreviewButton(
+                        colors = colors.bulb,
+                        selected = selectedPart == InputBarPart.BULB,
+                        onClick = { onSelectPart(InputBarPart.BULB) },
+                    ) {
+                        Icon(
+                            imageVector = TablerIcons.Bulb,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                InputBarPreviewButton(
+                    colors = colors.plus,
+                    selected = selectedPart == InputBarPart.PLUS,
+                    onClick = { onSelectPart(InputBarPart.PLUS) },
+                ) {
+                    Icon(
+                        imageVector = HugeIcons.Add01,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                InputBarPreviewButton(
+                    colors = sendColors,
+                    selected = selectedPart == InputBarPart.SEND,
+                    onClick = { onSelectPart(InputBarPart.SEND) },
+                ) {
+                    Icon(
+                        imageVector = HugeIcons.ArrowUp02,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InputBarPreviewButton(
+    colors: InputBarButtonColors,
+    selected: Boolean,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.size(34.dp),
+        shape = CircleShape,
+        tonalElevation = 0.dp,
+        color = Color(colors.circleColor.toInt()),
+        contentColor = Color(colors.iconColor.toInt()),
+        border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center,
+        ) {
+            content()
         }
     }
 }

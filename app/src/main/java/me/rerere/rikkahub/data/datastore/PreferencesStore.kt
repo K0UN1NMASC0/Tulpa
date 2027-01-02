@@ -42,6 +42,7 @@ import me.rerere.rikkahub.data.model.BubbleColorConfig
 import me.rerere.rikkahub.data.model.BubblePreset
 import me.rerere.rikkahub.data.model.DrawerAppearance
 import me.rerere.rikkahub.data.model.DrawerAppearancePreset
+import me.rerere.rikkahub.data.model.InputBarAppearance
 import me.rerere.rikkahub.data.model.InjectionPosition
 import me.rerere.rikkahub.data.model.Lorebook
 import me.rerere.rikkahub.data.model.PromptInjection
@@ -668,6 +669,8 @@ data class DisplaySetting(
     val userAvatarFrame: AvatarFrame = AvatarFrame.EMPTY,
     val assistantAvatarFrame: AvatarFrame = AvatarFrame.EMPTY,
     val bubbleColorConfig: BubbleColorConfig = BubbleColorConfig.DEFAULT,
+    /** 聊天输入栏（底栏）的自定义配色；未设置时沿用在线底栏的粉色默认值。 */
+    val inputBarAppearance: InputBarAppearance = InputBarAppearance(),
     /** 用户在「美化 → 气泡配色」里保存的气泡预设（只保存颜色、边框和圆角） */
     val customBubblePresets: List<BubblePreset> = emptyList(),
     // ===== 多气泡分条（2026-12-20 重做；新字段避免沿用旧版残留的开关状态）=====

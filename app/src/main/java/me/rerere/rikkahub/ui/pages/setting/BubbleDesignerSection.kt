@@ -3,7 +3,6 @@ package me.rerere.rikkahub.ui.pages.setting
 import me.rerere.rikkahub.ui.context.showMood
 import me.rerere.rikkahub.ui.context.withUiMood
 
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -54,7 +53,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -75,7 +73,11 @@ import me.rerere.rikkahub.data.model.BubbleColorConfig
 import me.rerere.rikkahub.data.model.BubblePreset
 import me.rerere.rikkahub.data.model.BubbleSide
 import me.rerere.rikkahub.data.model.BubbleStickerConfig
+import me.rerere.rikkahub.data.model.InputBarButtonColors
+import me.rerere.rikkahub.data.model.InputBarColors
+import me.rerere.rikkahub.data.model.InputBarPart
 import me.rerere.rikkahub.data.model.bubbleColorToHex
+import me.rerere.rikkahub.data.model.buttonColors
 import me.rerere.rikkahub.data.model.effectiveAiBorderColor
 import me.rerere.rikkahub.data.model.effectiveAiSticker
 import me.rerere.rikkahub.data.model.effectiveUserBorderColor
@@ -84,9 +86,12 @@ import me.rerere.rikkahub.data.model.materializedForEditing
 import me.rerere.rikkahub.data.model.parseBubbleColorHex
 import me.rerere.rikkahub.data.model.stickerFor
 import me.rerere.rikkahub.data.model.toBubblePreset
+import me.rerere.rikkahub.data.model.toInputBarColorLong
+import me.rerere.rikkahub.data.model.withButtonColors
 import me.rerere.rikkahub.data.model.withBorderColor
 import me.rerere.rikkahub.data.model.withSticker
 import me.rerere.rikkahub.ui.components.ai.TablerIcons
+import me.rerere.rikkahub.ui.components.ai.ChatInputBarPreview
 import me.rerere.rikkahub.ui.components.message.ChatMessageAssistantAvatar
 import me.rerere.rikkahub.ui.components.message.ChatMessageUserAvatar
 import me.rerere.rikkahub.ui.components.message.EditableBubbleStickerFrame
@@ -96,6 +101,7 @@ import me.rerere.rikkahub.ui.components.ui.rememberGalleryImagePicker
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.pages.chat.AssistantBackground
 import me.rerere.rikkahub.ui.theme.LocalChatFontFamily
+import me.rerere.rikkahub.ui.theme.LocalDarkMode
 import me.rerere.rikkahub.ui.theme.rememberChatFontFamily
 import me.rerere.rikkahub.utils.BubbleStickerStorage
 import me.rerere.rikkahub.utils.StickerImportResult
@@ -138,6 +144,17 @@ private val bubbleSwatches = listOf(
     0xFFB7C7E1L, 0xFF9BAEC8L, 0xFF4A5568L, 0xFF2D2D2DL, 0xFF1A1A1AL, 0xFF000000L,
 )
 
+private enum class InputBarColorField { BACKGROUND, CIRCLE, ICON }
+
+private fun InputBarPart.editorLabel(): String = when (this) {
+    InputBarPart.SURFACE -> "底栏"
+    InputBarPart.CAT -> "猫咪"
+    InputBarPart.STAR -> "星芒"
+    InputBarPart.BULB -> "灯泡"
+    InputBarPart.PLUS -> "加号"
+    InputBarPart.SEND -> "发送"
+}
+
 /**
  * 「美化 → 气泡配色」预设条下面的原生编辑器。
  * 所有样式改动都会直接写进 displaySetting，所以上方的预设条、下面的预览和聊天界面使用同一份数据。
@@ -156,6 +173,8 @@ internal fun BubbleDesignerSection(
     var showSaveDialog by remember { mutableStateOf(false) }
     var selectedSide by remember { mutableStateOf<BubbleSide?>(null) }
     var previewOnWallpaper by remember { mutableStateOf(true) }
+    var selectedBarPart by remember { mutableStateOf(InputBarPart.SURFACE) }
+    var selectedBarField by remember { mutableStateOf(InputBarColorField.BACKGROUND) }
     var pendingImportSide by remember { mutableStateOf<BubbleSide?>(null) }
     val toaster = LocalToaster.current
     val context = LocalContext.current
@@ -182,6 +201,60 @@ internal fun BubbleDesignerSection(
 
     fun updateSticker(side: BubbleSide, sticker: BubbleStickerConfig) {
         updateBubbleStyle { it.withSticker(side, sticker) }
+    }
+
+    val darkTheme = LocalDarkMode.current
+    val inputBarColors = displaySetting.inputBarAppearance.colorsFor(darkTheme)
+    val themeSendColors = InputBarButtonColors(
+        circleColor = MaterialTheme.colorScheme.primary.toInputBarColorLong(),
+        iconColor = MaterialTheme.colorScheme.onPrimary.toInputBarColorLong(),
+    )
+    val selectedPartColors = inputBarColors.buttonColors(selectedBarPart) ?: themeSendColors
+    val activeBarField = if (selectedBarPart == InputBarPart.SURFACE) {
+        InputBarColorField.BACKGROUND
+    } else {
+        selectedBarField
+    }
+    val activeBarColor = when (activeBarField) {
+        InputBarColorField.BACKGROUND -> inputBarColors.surfaceColor
+        InputBarColorField.CIRCLE -> selectedPartColors.circleColor
+        InputBarColorField.ICON -> selectedPartColors.iconColor
+    }
+
+    fun selectBarPart(part: InputBarPart) {
+        selectedBarPart = part
+        selectedBarField = if (part == InputBarPart.SURFACE) InputBarColorField.BACKGROUND else InputBarColorField.CIRCLE
+    }
+
+    fun updateBarColor(value: Long) {
+        val base = displaySetting.inputBarAppearance.colorsFor(darkTheme)
+        val updated = if (selectedBarPart == InputBarPart.SURFACE) {
+            base.copy(surfaceColor = value)
+        } else {
+            val original = base.buttonColors(selectedBarPart) ?: themeSendColors
+            val updatedButton = when (activeBarField) {
+                InputBarColorField.CIRCLE -> original.copy(circleColor = value)
+                InputBarColorField.ICON -> original.copy(iconColor = value)
+                InputBarColorField.BACKGROUND -> original
+            }
+            base.withButtonColors(selectedBarPart, updatedButton)
+        }
+        onDisplaySettingChange(
+            displaySetting.copy(
+                inputBarAppearance = displaySetting.inputBarAppearance.withColors(darkTheme, updated),
+            )
+        )
+    }
+
+    fun resetBarColors() {
+        onDisplaySettingChange(
+            displaySetting.copy(
+                inputBarAppearance = displaySetting.inputBarAppearance.withColors(
+                    darkTheme,
+                    InputBarColors.defaults(darkTheme),
+                ),
+            )
+        )
     }
 
     val launchStickerPicker = rememberGalleryImagePicker { uri ->
@@ -264,11 +337,19 @@ internal fun BubbleDesignerSection(
                 useChatWallpaper = previewOnWallpaper && hasChatWallpaper,
                 hasChatWallpaper = hasChatWallpaper,
                 onToggleBackground = { if (hasChatWallpaper) previewOnWallpaper = !previewOnWallpaper },
+                selectedBarPart = selectedBarPart,
+                onSelectBarPart = { selectBarPart(it) },
             )
-            Text(
-                text = "点预览空白处切换壁纸 / 纯白；点贴纸可拖动，选中后用滑块调大小。",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+
+            InputBarPaletteEditor(
+                selectedPart = selectedBarPart,
+                partColors = selectedPartColors,
+                activeField = activeBarField,
+                activeColor = activeBarColor,
+                onSelectPart = { selectBarPart(it) },
+                onSelectField = { selectedBarField = it },
+                onColorChange = { updateBarColor(it) },
+                onReset = { resetBarColors() },
             )
             selectedSide?.let { side ->
                 val selectedSticker = config.stickerFor(side)
@@ -488,7 +569,7 @@ internal fun BubbleDesignerSection(
 /**
  * 预览直接复用聊天页的渲染组件（AI 文本气泡、用户文本气泡、头像、字体缩放、时间行），
  * 并使用同一份颜色、透明度、圆角、独立边框和贴纸配置，尽量与真实聊天保持一致。
- * 默认显示当前聊天壁纸；点击预览区空白处可在「聊天壁纸」和「纯白」之间切换。
+ * 默认显示当前聊天壁纸；点右上角的「聊天壁纸 / 纯白」胶囊切换背景。
  */
 @Composable
 private fun BubbleLivePreview(
@@ -500,6 +581,8 @@ private fun BubbleLivePreview(
     useChatWallpaper: Boolean,
     hasChatWallpaper: Boolean,
     onToggleBackground: () -> Unit,
+    selectedBarPart: InputBarPart,
+    onSelectBarPart: (InputBarPart) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val config = displaySetting.bubbleColorConfig
@@ -576,13 +659,7 @@ private fun BubbleLivePreview(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(previewShape)
-            .pointerInput(Unit) {
-                detectTapGestures {
-                    onSelectSide(null)
-                    onToggleBackground()
-                }
-            },
+            .clip(previewShape),
     ) {
         Box(
             modifier = Modifier
@@ -675,27 +752,20 @@ private fun BubbleLivePreview(
                             onSelect = { onSelectSide(it) },
                             onChange = onStickerChange,
                         ) {
-                            // 点气泡本身不切换背景；只有气泡外的空白处才交给外层 detectTapGestures。
-                            Box(
-                                modifier = Modifier.pointerInput(Unit) {
-                                    detectTapGestures { }
-                                },
-                            ) {
-                                RenderAiTextSegment(
-                                    text = aiSample,
-                                    sticker = BubbleStickerConfig.HIDDEN,
-                                    bubbleShape = bubbleShape,
-                                    bubbleColor = aiBubbleColor,
-                                    bubbleBorder = aiBubbleBorder,
-                                    textStyle = aiTextStyle,
-                                    assistant = previewAssistant,
-                                    quickMessages = settings.quickMessages,
-                                    handleClickCitation = {},
-                                    translation = translationSample,
-                                    translationColor = translationColor,
-                                    loading = false,
-                                )
-                            }
+                            RenderAiTextSegment(
+                                text = aiSample,
+                                sticker = BubbleStickerConfig.HIDDEN,
+                                bubbleShape = bubbleShape,
+                                bubbleColor = aiBubbleColor,
+                                bubbleBorder = aiBubbleBorder,
+                                textStyle = aiTextStyle,
+                                assistant = previewAssistant,
+                                quickMessages = settings.quickMessages,
+                                handleClickCitation = {},
+                                translation = translationSample,
+                                translationColor = translationColor,
+                                loading = false,
+                            )
                         }
                         if (displaySetting.showDateTimeInMessage) {
                             BubblePreviewTime(text = previewTimeText)
@@ -751,6 +821,15 @@ private fun BubbleLivePreview(
                     }
                 }
             }
+            Spacer(Modifier.height(8.dp))
+            ChatInputBarPreview(
+                displaySetting = displaySetting,
+                selectedPart = selectedBarPart,
+                onSelectPart = onSelectBarPart,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp),
+            )
         }
     }
 }
@@ -872,6 +951,203 @@ private fun BubbleColorRow(
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.primary,
         )
+    }
+}
+
+@Composable
+private fun InputBarPaletteEditor(
+    selectedPart: InputBarPart,
+    partColors: InputBarButtonColors,
+    activeField: InputBarColorField,
+    activeColor: Long,
+    onSelectPart: (InputBarPart) -> Unit,
+    onSelectField: (InputBarColorField) -> Unit,
+    onColorChange: (Long) -> Unit,
+    onReset: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "底栏配色",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = onReset,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+            ) {
+                Text("恢复默认", style = MaterialTheme.typography.labelMedium)
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            InputBarPart.entries.forEach { part ->
+                val selected = part == selectedPart
+                Surface(
+                    onClick = { onSelectPart(part) },
+                    shape = RoundedCornerShape(50),
+                    color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tonalElevation = 0.dp,
+                    border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
+                ) {
+                    Text(
+                        text = part.editorLabel(),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        if (selectedPart == InputBarPart.SURFACE) {
+            Text(
+                text = "底栏背景",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                InputBarColorFieldChip(
+                    label = "圆点底色",
+                    value = partColors.circleColor,
+                    selected = activeField == InputBarColorField.CIRCLE,
+                    onClick = { onSelectField(InputBarColorField.CIRCLE) },
+                    modifier = Modifier.weight(1f),
+                )
+                InputBarColorFieldChip(
+                    label = "图标颜色",
+                    value = partColors.iconColor,
+                    selected = activeField == InputBarColorField.ICON,
+                    onClick = { onSelectField(InputBarColorField.ICON) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        InputBarInlineColorPicker(
+            initial = activeColor,
+            resetKey = "${selectedPart.name}-${activeField.name}",
+            onColorChange = onColorChange,
+        )
+    }
+}
+
+@Composable
+private fun InputBarColorFieldChip(
+    label: String,
+    value: Long,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = if (selected) MaterialTheme.colorScheme.secondaryContainer
+        else MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 0.dp,
+        border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(16.dp)
+                    .clip(CircleShape)
+                    .background(Color(value.toInt()))
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun InputBarInlineColorPicker(
+    initial: Long,
+    resetKey: String,
+    onColorChange: (Long) -> Unit,
+) {
+    var hex by remember(resetKey, initial) { mutableStateOf(bubbleColorToHex(initial)) }
+    val parsed = parseBubbleColorHex(hex)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(Color(initial.toInt()))
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+            )
+            Spacer(Modifier.width(10.dp))
+            OutlinedTextField(
+                value = hex,
+                onValueChange = { input ->
+                    if (input.length <= 7) {
+                        hex = input.uppercase()
+                        parseBubbleColorHex(hex)?.let(onColorChange)
+                    }
+                },
+                modifier = Modifier.weight(1f),
+                label = { Text("色号 #RRGGBB") },
+                singleLine = true,
+                isError = parsed == null,
+            )
+        }
+        if (parsed == null) {
+            Text(
+                text = "请输入 6 位色号，例如 #FCE5EB",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        bubbleSwatches.chunked(6).forEach { row ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                row.forEach { color ->
+                    val selected = parsed == color
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .aspectRatio(1f)
+                            .clip(CircleShape)
+                            .background(Color(color.toInt()))
+                            .border(
+                                width = if (selected) 2.dp else 1.dp,
+                                color = if (selected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.outlineVariant,
+                                shape = CircleShape,
+                            )
+                            .clickable {
+                                hex = bubbleColorToHex(color)
+                                onColorChange(color)
+                            },
+                    )
+                }
+                repeat(6 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
     }
 }
 
