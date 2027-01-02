@@ -135,7 +135,6 @@ import me.rerere.rikkahub.utils.TranslationLineSplitter
 import me.rerere.rikkahub.utils.openUrl
 import me.rerere.rikkahub.utils.urlDecode
 import me.rerere.rikkahub.utils.writeClipboardText
-import me.rerere.rikkahub.utils.copyMessageToClipboard
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
@@ -415,12 +414,10 @@ fun ChatMessage(
                         isFavorite = isFavorite,
                         onToggleFavorite = onToggleFavorite,
                         onCopyBubble = {
-                            val bubbleText = pressedBubbleText
-                            if (!bubbleText.isNullOrEmpty()) {
-                                context.writeClipboardText(bubbleText)
-                            } else {
-                                context.copyMessageToClipboard(message)
-                            }
+                            // 只复制被长按的这个气泡；拿不到气泡文本时绝不回退成整条消息。
+                            pressedBubbleText
+                                ?.takeIf { it.isNotEmpty() }
+                                ?.let { context.writeClipboardText(it) }
                         },
                     )
                 }

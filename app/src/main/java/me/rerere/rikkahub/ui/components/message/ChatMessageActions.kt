@@ -85,14 +85,14 @@ fun ColumnScope.ChatMessageActionButtons(
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         val actionIconColor = MaterialTheme.colorScheme.onSurfaceVariant
 
-        // 上层：复制 - 编辑 - 重新生成
+        // 上层：复制当前气泡 - 编辑 - 重新生成（虚线单页图标，区别于全文复制）
         Row(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 2.dp),
         ) {
             Icon(
-                imageVector = HugeIcons.Copy01,
+                imageVector = HugeIcons.Copy02,
                 contentDescription = stringResource(R.string.copy),
                 modifier = Modifier
                     .clip(CircleShape)
@@ -139,7 +139,7 @@ fun ColumnScope.ChatMessageActionButtons(
             )
         }
 
-        // 下层：分支选择 - 复制全文 / 收藏 - 更多
+        // 下层：分支选择 - 复制全文（双页图标）/ 收藏 - 更多
         Row(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -152,7 +152,7 @@ fun ColumnScope.ChatMessageActionButtons(
 
             if (message.role == MessageRole.ASSISTANT) {
                 Icon(
-                    imageVector = HugeIcons.Copy02,
+                    imageVector = HugeIcons.Copy01,
                     contentDescription = stringResource(R.string.copy_all),
                     modifier = Modifier
                         .clip(CircleShape)

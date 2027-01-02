@@ -1199,7 +1199,6 @@ internal fun ChatInputBarPreview(
                     if (quickMessages.isNotEmpty()) {
                         InputBarPreviewButton(
                             colors = colors.cat,
-                            selected = selectedPart == InputBarPart.CAT,
                             onClick = { onSelectPart(InputBarPart.CAT) },
                         ) {
                             Icon(
@@ -1211,7 +1210,6 @@ internal fun ChatInputBarPreview(
                     }
                     InputBarPreviewButton(
                         colors = colors.star,
-                        selected = selectedPart == InputBarPart.STAR,
                         onClick = { onSelectPart(InputBarPart.STAR) },
                     ) {
                         Icon(
@@ -1222,7 +1220,6 @@ internal fun ChatInputBarPreview(
                     }
                     InputBarPreviewButton(
                         colors = colors.bulb,
-                        selected = selectedPart == InputBarPart.BULB,
                         onClick = { onSelectPart(InputBarPart.BULB) },
                     ) {
                         Icon(
@@ -1234,7 +1231,6 @@ internal fun ChatInputBarPreview(
                 }
                 InputBarPreviewButton(
                     colors = colors.plus,
-                    selected = selectedPart == InputBarPart.PLUS,
                     onClick = { onSelectPart(InputBarPart.PLUS) },
                 ) {
                     Icon(
@@ -1245,7 +1241,6 @@ internal fun ChatInputBarPreview(
                 }
                 InputBarPreviewButton(
                     colors = sendColors,
-                    selected = selectedPart == InputBarPart.SEND,
                     onClick = { onSelectPart(InputBarPart.SEND) },
                 ) {
                     Icon(
@@ -1262,7 +1257,6 @@ internal fun ChatInputBarPreview(
 @Composable
 private fun InputBarPreviewButton(
     colors: InputBarButtonColors,
-    selected: Boolean,
     onClick: () -> Unit,
     content: @Composable () -> Unit,
 ) {
@@ -1273,7 +1267,6 @@ private fun InputBarPreviewButton(
         tonalElevation = 0.dp,
         color = Color(colors.circleColor.toInt()),
         contentColor = Color(colors.iconColor.toInt()),
-        border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
     ) {
         Box(
             modifier = Modifier.fillMaxSize(),
